@@ -1,0 +1,434 @@
+import ArgumentParser
+import BarricaKit
+import Foundation
+
+@main
+struct BarricaCLI: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "barrica",
+        abstract: "Lanzador de juegos de Windows para Mac con Apple Silicon, sobre Wine.",
+        subcommands: [
+            Doctor.self, EngineCommand.self, BottleCommand.self, GPTKCommand.self,
+            GameCommand.self, Play.self, Run.self, WineCommand.self, SteamCommand.self,
+        ]
+    )
+}
+
+// MARK: - Utilidades
+
+let barrica = Barrica()
+
+func printPlan(_ plan: LaunchPlan) {
+    print("Capa gráfica: \(plan.backend.displayName)")
+    for note in plan.notes { print("Aviso: \(note)") }
+    for (key, value) in plan.environment.sorted(by: { $0.key < $1.key }) { print("  \(key)=\(value)") }
+}
+
+/// Reenvía la salida de Wine a la terminal y devuelve el código de salida.
+func follow(_ process: WineProcess, quiet: Bool) async -> Int32 {
+    print("Log: \(process.logURL.path)")
+    if !quiet {
+        for await line in process.lines { print(line) }
+    }
+    return await process.waitUntilExit()
+}
+
+/// Rutas relativas a absolutas (respecto al directorio actual); C:\… y rutas Unix absolutas tal cual.
+func absoluteExecutablePath(_ path: String) -> String {
+    let isDrive = path.count >= 2 && path.dropFirst().first == ":"
+    return path.hasPrefix("/") || isDrive ? path : URL(fileURLWithPath: path).path
+}
+
+func parseEnvironment(_ pairs: [String]) throws -> [String: String] {
+    var environment: [String: String] = [:]
+    for pair in pairs {
+        guard let equals = pair.firstIndex(of: "=") else {
+            throw ValidationError("«\(pair)» no tiene la forma CLAVE=VALOR")
+        }
+        environment[String(pair[..<equals])] = String(pair[pair.index(after: equals)...])
+    }
+    return environment
+}
+
+extension GraphicsBackend: ExpressibleByArgument {}
+extension SyncMode: ExpressibleByArgument {}
+extension WindowsVersion: ExpressibleByArgument {}
+
+// MARK: - doctor
+
+struct Doctor: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Revisa Rosetta, motores, D3DMetal y límites del sistema.")
+
+    func run() async throws {
+        let rosetta = (try? await Shell.run(URL(fileURLWithPath: "/usr/bin/arch"), ["-x86_64", "/usr/bin/true"]))?.succeeded ?? false
+        print("Rosetta 2: \(rosetta ? "instalado" : "NO instalado (softwareupdate --install-rosetta --agree-to-license)")")
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        print("macOS: \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)")
+        if version.majorVersion >= 28 {
+            print("Aviso: desde macOS 28 Rosetta solo se mantiene para juegos antiguos; los motores x86_64 pueden dejar de funcionar.")
+        }
+        print("Archivos abiertos (límite tras subirlo): \(ResourceLimits.raiseOpenFileLimit())")
+        let engines = (try? barrica.engines.list()) ?? []
+        print("Motores: \(engines.isEmpty ? "ninguno (barrica engine install …)" : engines.map(\.id).joined(separator: ", "))")
+        let gptk = barrica.gptk
+        if let current = gptk.current() {
+            print("D3DMetal: \(current.version)")
+        } else {
+            print("D3DMetal: \(gptk.licenseAccepted ? "no importado" : "no importado (licencia sin aceptar)") — \(GPTKStore.downloadPage.absoluteString)")
+        }
+        print("Datos: \(barrica.paths.root.path)")
+        print("Logs: \(barrica.paths.logs.path)")
+    }
+}
+
+// MARK: - engine
+
+struct EngineCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "engine", abstract: "Motores de Wine.",
+        subcommands: [List.self, Install.self, Register.self, Remove.self]
+    )
+
+    struct List: AsyncParsableCommand {
+        func run() async throws {
+            for engine in try barrica.engines.list() {
+                let kind = engine.isExternal ? "externo" : "instalado"
+                print("\(engine.id)  [\(kind)]  \(engine.manifest.wineVersion)")
+                print("    \(engine.root.path)")
+                if !engine.manifest.features.isEmpty {
+                    print("    capacidades: \(engine.manifest.features.joined(separator: ", "))")
+                }
+            }
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Instala un motor desde un .tar.xz o desde una carpeta.")
+        @Argument(help: "Archivo barrica-wine-*.tar.xz o carpeta del motor.") var source: String
+        @Option(help: "SHA-256 esperado del archivo.") var sha256: String?
+
+        func run() async throws {
+            let url = URL(fileURLWithPath: source)
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            let engine = isDirectory.boolValue
+                ? try await barrica.engines.install(folder: url)
+                : try await barrica.engines.install(archive: url, sha256: sha256)
+            print("Instalado \(engine.id) en \(engine.root.path)")
+        }
+    }
+
+    struct Register: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Registra por referencia un Wine ya instalado (p. ej. el de Whisky).")
+        @Argument(help: "Carpeta que contiene bin/wine o bin/wine64.") var path: String
+        @Option(help: "Nombre visible.") var name: String?
+
+        func run() async throws {
+            let engine = try await barrica.engines.registerExternal(root: URL(fileURLWithPath: path), name: name)
+            print("Registrado \(engine.id): \(engine.manifest.wineVersion)")
+        }
+    }
+
+    struct Remove: AsyncParsableCommand {
+        @Argument var id: String
+        func run() async throws {
+            try barrica.engines.remove(id: id)
+            print("Quitado \(id)")
+        }
+    }
+}
+
+// MARK: - bottle
+
+struct BottleCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "bottle", abstract: "Botellas (prefijos de Wine).",
+        subcommands: [List.self, Create.self, Set.self, Delete.self, Kill.self, Open.self]
+    )
+
+    struct List: AsyncParsableCommand {
+        func run() async throws {
+            for bottle in try barrica.bottles.list() {
+                let launch = bottle.launch
+                print("\(bottle.name)  (\(bottle.id.uuidString.prefix(8)))  motor: \(bottle.engineID)")
+                print("    \(bottle.windowsVersion.displayName), gráficos: \(launch.graphics.displayName), sync: \(launch.sync.rawValue), AVX: \(launch.advertiseAVX ? "sí" : "no"), Retina: \(bottle.retinaMode ? "sí" : "no")")
+            }
+        }
+    }
+
+    struct Create: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Crea una botella e inicializa su prefijo.")
+        @Argument var name: String
+        @Option(help: "Id del motor (por defecto, el primero instalado).") var engine: String?
+        @Option(help: "win7, win8, win81, win10, win11") var windows: WindowsVersion = .win10
+        @Flag(help: "Activa RetinaMode (resolución nativa).") var retina = false
+
+        func run() async throws {
+            let engines = try barrica.engines.list()
+            let chosen: Engine
+            if let engine {
+                chosen = try barrica.engines.engine(id: engine)
+            } else if let first = engines.first(where: { !$0.isExternal }) ?? engines.first {
+                chosen = first
+            } else {
+                throw ValidationError("No hay motores. Instala uno con «barrica engine install».")
+            }
+            print("Creando «\(name)» con \(chosen.id)…")
+            let bottle = try await barrica.bottles.create(name: name, engine: chosen, windowsVersion: windows, retinaMode: retina)
+            print("Lista: \(barrica.bottles.prefix(for: bottle).path)")
+        }
+    }
+
+    struct Set: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Cambia los ajustes por defecto de una botella.")
+        @Argument var bottle: String
+        @Option var graphics: GraphicsBackend?
+        @Option var sync: SyncMode?
+        @Option(help: "Anunciar AVX/AVX2 a los juegos (true/false).") var avx: Bool?
+        @Option(help: "HUD de rendimiento de Metal (true/false).") var hud: Bool?
+        @Option(help: "Backend Metal 4 de D3DMetal 4 (true/false).") var metal4: Bool?
+        @Option(help: "RetinaMode (true/false).") var retina: Bool?
+        @Option(help: "Versión de Windows.") var windows: WindowsVersion?
+        @Option(name: .customLong("env"), help: "CLAVE=VALOR (repetible); CLAVE= la quita.") var environment: [String] = []
+
+        func run() async throws {
+            var target = try barrica.bottles.bottle(matching: bottle)
+            if let graphics { target.launch.graphics = graphics }
+            if let sync, sync != target.launch.sync {
+                // Los procesos nuevos no coincidirían con un wineserver vivo en el modo anterior.
+                try await barrica.runner(for: target).killServer()
+                target.launch.sync = sync
+            }
+            if let avx { target.launch.advertiseAVX = avx }
+            if let hud { target.launch.metalHUD = hud }
+            if let metal4 { target.launch.d3dmetalMetal4 = metal4 }
+            // CLAVE= (vacío) la quita: una variable vacía sigue «definida» para dyld y para Wine.
+            for (key, value) in try parseEnvironment(environment) {
+                target.launch.environment[key] = value.isEmpty ? nil : value
+            }
+            let runner = try barrica.runner(for: target)
+            if let retina, retina != target.retinaMode {
+                try await runner.apply(retinaMode: retina)
+                target.retinaMode = retina
+            }
+            if let windows, windows != target.windowsVersion {
+                try await runner.apply(windowsVersion: windows)
+                target.windowsVersion = windows
+            }
+            try barrica.bottles.save(target)
+            print("Guardado.")
+        }
+    }
+
+    struct Delete: AsyncParsableCommand {
+        @Argument var bottle: String
+        @Flag(help: "No pedir confirmación.") var yes = false
+
+        func run() async throws {
+            let target = try barrica.bottles.bottle(matching: bottle)
+            if !yes {
+                print("Se borrará «\(target.name)» con todo su disco C: y sus juegos de la biblioteca. Escribe «si» para seguir: ", terminator: "")
+                guard readLine()?.lowercased() == "si" else { print("Cancelado."); return }
+            }
+            try await barrica.deleteBottle(target)
+            print("Borrada.")
+        }
+    }
+
+    struct Kill: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Cierra todos los procesos de Wine de la botella.")
+        @Argument var bottle: String
+        func run() async throws {
+            try await barrica.runner(for: barrica.bottles.bottle(matching: bottle)).killServer()
+        }
+    }
+
+    struct Open: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Abre la unidad C: en el Finder.")
+        @Argument var bottle: String
+        func run() async throws {
+            let target = try barrica.bottles.bottle(matching: bottle)
+            _ = try await Shell.run(URL(fileURLWithPath: "/usr/bin/open"), [barrica.bottles.driveC(for: target).path])
+        }
+    }
+}
+
+// MARK: - gptk
+
+struct GPTKCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "gptk", abstract: "D3DMetal del Game Porting Toolkit de Apple.",
+        subcommands: [Status.self, Import.self]
+    )
+
+    struct Status: AsyncParsableCommand {
+        func run() async throws {
+            let store = barrica.gptk
+            print("Licencia aceptada: \(store.licenseAccepted ? "sí" : "no")")
+            let installs = store.list()
+            print(installs.isEmpty ? "Sin D3DMetal importado." : "Importados: \(installs.map(\.version).joined(separator: ", "))")
+            print("Descarga (Apple ID gratuito): \(GPTKStore.downloadPage.absoluteString)")
+        }
+    }
+
+    struct Import: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Importa D3DMetal desde el .dmg de Apple o una carpeta con redist/lib.")
+        @Argument var source: String
+        @Flag(help: "Acepto la licencia de Apple del Game Porting Toolkit.") var acceptLicense = false
+
+        func run() async throws {
+            let store = barrica.gptk
+            if !store.licenseAccepted {
+                print(GPTKStore.licenseSummary)
+                guard acceptLicense else {
+                    throw ValidationError("Vuelve a ejecutar con --accept-license si aceptas la licencia de Apple.")
+                }
+                try store.acceptLicense()
+            }
+            let install = try await store.importGPTK(from: URL(fileURLWithPath: source))
+            print("D3DMetal \(install.version) importado en \(install.root.path)")
+        }
+    }
+}
+
+// MARK: - game
+
+struct GameCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "game", abstract: "Biblioteca de juegos.",
+        subcommands: [List.self, Add.self, Remove.self]
+    )
+
+    struct List: AsyncParsableCommand {
+        func run() async throws {
+            let bottles = Dictionary(uniqueKeysWithValues: try barrica.bottles.list().map { ($0.id, $0.name) })
+            for game in try barrica.library.list() {
+                let graphics = game.overrides.graphics?.displayName ?? "de la botella"
+                print("\(game.name)  (\(game.id.uuidString.prefix(8)))  botella: \(bottles[game.bottleID] ?? "?")  gráficos: \(graphics)")
+                print("    \(game.executable) \(game.arguments.joined(separator: " "))")
+            }
+        }
+    }
+
+    struct Add: AsyncParsableCommand {
+        @Argument var name: String
+        @Option var bottle: String
+        @Option(help: "Ruta Unix o C:\\… del .exe.") var exe: String
+        @Option var graphics: GraphicsBackend?
+        @Option var avx: Bool?
+        @Option(name: .customLong("env"), help: "CLAVE=VALOR (repetible).") var environment: [String] = []
+        @Argument(parsing: .postTerminator) var arguments: [String] = []
+
+        func run() async throws {
+            let target = try barrica.bottles.bottle(matching: bottle)
+            let overrides = LaunchOverrides(graphics: graphics, advertiseAVX: avx, environment: try parseEnvironment(environment))
+            let game = Game(name: name, bottleID: target.id, executable: absoluteExecutablePath(exe), arguments: arguments, overrides: overrides)
+            try barrica.library.save(game)
+            print("Añadido «\(name)» (\(game.id.uuidString.prefix(8))).")
+        }
+    }
+
+    struct Remove: AsyncParsableCommand {
+        @Argument var game: String
+        func run() async throws {
+            try barrica.library.remove(barrica.library.game(matching: game))
+            print("Quitado.")
+        }
+    }
+}
+
+// MARK: - play / run / wine
+
+struct Play: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Lanza un juego de la biblioteca.")
+    @Argument var game: String
+    @Flag(help: "Solo muestra la capa gráfica y el entorno, sin lanzar.") var dryRun = false
+    @Flag(help: "No mostrar la salida de Wine.") var quiet = false
+
+    func run() async throws {
+        ResourceLimits.raiseOpenFileLimit()
+        let target = try barrica.library.game(matching: game)
+        if dryRun {
+            let bottle = try barrica.bottles.bottle(matching: target.bottleID.uuidString)
+            let (_, plan) = try barrica.plan(executable: try barrica.executableURL(for: target), in: bottle, overrides: target.overrides)
+            printPlan(plan)
+            return
+        }
+        let (process, plan) = try barrica.launch(target)
+        printPlan(plan)
+        let status = await follow(process, quiet: quiet)
+        print("Terminó con código \(status).")
+    }
+}
+
+struct Run: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Ejecuta un .exe suelto en una botella.")
+    @Argument var bottle: String
+    @Argument var exe: String
+    @Option var graphics: GraphicsBackend?
+    @Flag(help: "Solo muestra el plan.") var dryRun = false
+    @Flag var quiet = false
+    @Argument(parsing: .postTerminator) var arguments: [String] = []
+
+    func run() async throws {
+        ResourceLimits.raiseOpenFileLimit()
+        let target = try barrica.bottles.bottle(matching: bottle)
+        guard let executable = WindowsPath.unixURL(for: absoluteExecutablePath(exe), prefix: barrica.bottles.prefix(for: target)) else {
+            throw ValidationError("Ruta no válida: \(exe)")
+        }
+        let overrides = LaunchOverrides(graphics: graphics)
+        if dryRun {
+            printPlan(try barrica.plan(executable: executable, in: target, overrides: overrides).1)
+            return
+        }
+        let (process, plan) = try barrica.run(executable: executable, in: target, arguments: arguments, overrides: overrides)
+        printPlan(plan)
+        let status = await follow(process, quiet: quiet)
+        print("Terminó con código \(status).")
+    }
+}
+
+struct WineCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "wine", abstract: "Ejecuta un programa de Wine en la botella (winecfg, regedit, cmd /c …)."
+    )
+    @Argument var bottle: String
+    @Argument(parsing: .captureForPassthrough) var arguments: [String]
+
+    func run() async throws {
+        let runner = try barrica.runner(for: barrica.bottles.bottle(matching: bottle))
+        let result = try await Shell.run(runner.engine.wine, arguments, environment: runner.environment(), currentDirectory: runner.prefix)
+        print(result.output, terminator: "")
+        if !result.succeeded { throw ExitCode(result.status) }
+    }
+}
+
+struct SteamCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "steam", abstract: "Steam para Windows.", subcommands: [Install.self, Fix.self]
+    )
+
+    struct Fix: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Arregla la ventana negra de un Steam ya instalado y lo añade a la biblioteca."
+        )
+        @Argument var bottle: String
+        func run() async throws {
+            let target = try barrica.bottles.bottle(matching: bottle)
+            // El ajuste del registro solo se lee al arrancar Steam: hay que cerrarlo antes.
+            try await barrica.runner(for: target).killServer()
+            let game = try await Steam.configure(in: target, barrica: barrica)
+            print("Listo. Abre Steam con: barrica play \"\(game.name)\"")
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Instala Steam en una botella y lo añade a la biblioteca.")
+        @Argument var bottle: String
+        func run() async throws {
+            ResourceLimits.raiseOpenFileLimit()
+            let target = try barrica.bottles.bottle(matching: bottle)
+            try await Steam.install(in: target, barrica: barrica) { print($0) }
+        }
+    }
+}

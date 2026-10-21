@@ -1,0 +1,251 @@
+import AppKit
+import BarricaKit
+import Foundation
+import Observation
+
+/// Un juego en marcha y su salida reciente.
+@MainActor
+@Observable
+final class RunningGame {
+    let process: WineProcess
+    let plan: LaunchPlan
+    var lines: [String] = []
+
+    init(process: WineProcess, plan: LaunchPlan) {
+        self.process = process
+        self.plan = plan
+    }
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    let barrica = Barrica()
+
+    var engines: [Engine] = []
+    var bottles: [Bottle] = []
+    var games: [Game] = []
+    var gptkInstalls: [GPTKInstall] = []
+    var gptkLicenseAccepted = false
+    var running: [UUID: RunningGame] = [:]
+
+    /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
+    var activities: [String] = []
+    var activity: String? { activities.last }
+    var errorMessage: String?
+
+    init() {
+        ResourceLimits.raiseOpenFileLimit()
+        reload()
+    }
+
+    func reload() {
+        engines = (try? barrica.engines.list()) ?? []
+        bottles = (try? barrica.bottles.list()) ?? []
+        games = ((try? barrica.library.list()) ?? []).sorted {
+            ($0.lastPlayed ?? .distantPast, $1.name) > ($1.lastPlayed ?? .distantPast, $0.name)
+        }
+        gptkInstalls = barrica.gptk.list()
+        gptkLicenseAccepted = barrica.gptk.licenseAccepted
+    }
+
+    func bottle(for game: Game) -> Bottle? { bottles.first { $0.id == game.bottleID } }
+
+    func engine(for bottle: Bottle) -> Engine? { engines.first { $0.id == bottle.engineID } }
+
+    /// Ejecuta una operación mostrando su progreso y recogiendo el error, si lo hay.
+    private func perform(_ description: String, _ work: @escaping @MainActor () async throws -> Void) {
+        activities.append(description)
+        Task {
+            do {
+                try await work()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            if let index = activities.firstIndex(of: description) { activities.remove(at: index) }
+            reload()
+        }
+    }
+
+    // MARK: Juegos
+
+    func play(_ game: Game) {
+        guard running[game.id] == nil else { return }
+        do {
+            let (process, plan) = try barrica.launch(game)
+            let session = RunningGame(process: process, plan: plan)
+            session.lines = plan.notes.map { "Aviso: \($0)" } + ["Capa gráfica: \(plan.backend.displayName)"]
+            running[game.id] = session
+            Task {
+                for await line in process.lines {
+                    session.lines.append(line)
+                    if session.lines.count > 3000 { session.lines.removeFirst(500) }
+                }
+                _ = await process.waitUntilExit()
+                running[game.id] = nil
+                reload()
+            }
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func stop(_ game: Game) {
+        running[game.id]?.process.terminate()
+    }
+
+    func addGame(name: String, executable: URL, bottle: Bottle) {
+        let game = Game(name: name, bottleID: bottle.id, executable: executable.path)
+        do {
+            try barrica.library.save(game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func save(_ game: Game) {
+        do {
+            try barrica.library.save(game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func remove(_ game: Game) {
+        do {
+            try barrica.library.remove(game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func latestLog(for game: Game) -> String {
+        if let session = running[game.id] { return session.lines.joined(separator: "\n") }
+        let folder = barrica.paths.logs.appending(path: game.bottleID.uuidString, directoryHint: .isDirectory)
+        let logs = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.hasSuffix("-\(game.name.replacingOccurrences(of: "/", with: "-")).log") }
+            .sorted()
+        guard let last = logs.last else { return "Todavía no hay logs de este juego." }
+        return (try? String(contentsOf: folder.appending(path: last), encoding: .utf8)) ?? ""
+    }
+
+    // MARK: Botellas
+
+    func createBottle(name: String, engine: Engine, windows: WindowsVersion, retina: Bool) {
+        perform("Creando la botella «\(name)»…") { [barrica] in
+            try await barrica.bottles.create(name: name, engine: engine, windowsVersion: windows, retinaMode: retina)
+        }
+    }
+
+    func save(_ bottle: Bottle, previous: Bottle) {
+        perform("Guardando «\(bottle.name)»…") { [barrica] in
+            // Con otra sincronización, los procesos nuevos no coincidirían con el wineserver vivo.
+            if bottle.launch.sync != previous.launch.sync { try await barrica.runner(for: previous).killServer() }
+            let runner = try barrica.runner(for: bottle)
+            if bottle.retinaMode != previous.retinaMode { try await runner.apply(retinaMode: bottle.retinaMode) }
+            if bottle.windowsVersion != previous.windowsVersion { try await runner.apply(windowsVersion: bottle.windowsVersion) }
+            try barrica.bottles.save(bottle)
+        }
+    }
+
+    func delete(_ bottle: Bottle) {
+        perform("Borrando «\(bottle.name)»…") { [barrica] in
+            try await barrica.deleteBottle(bottle)
+        }
+    }
+
+    func kill(_ bottle: Bottle) {
+        perform("Cerrando los procesos de «\(bottle.name)»…") { [barrica] in
+            try await barrica.runner(for: bottle).killServer()
+        }
+    }
+
+    func openDriveC(_ bottle: Bottle) {
+        NSWorkspace.shared.open(barrica.bottles.driveC(for: bottle))
+    }
+
+    /// Herramientas de Wine con ventana propia: winecfg, regedit, taskmgr, explorer…
+    func runTool(_ tool: String, in bottle: Bottle) {
+        Task {
+            do {
+                let runner = try barrica.runner(for: bottle)
+                _ = try await Shell.run(runner.engine.wine, [tool], environment: runner.environment(), currentDirectory: runner.prefix)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Ejecuta un .exe suelto (instaladores) y espera a que termine.
+    func runInstaller(_ executable: URL, in bottle: Bottle) {
+        perform("Ejecutando \(executable.lastPathComponent)…") { [barrica] in
+            let (process, _) = try barrica.run(executable: executable, in: bottle)
+            _ = await process.waitUntilExit()
+        }
+    }
+
+    /// Para un Steam instalado a mano: cierra la botella y aplica el arreglo de la ventana negra.
+    func fixSteam(in bottle: Bottle) {
+        perform("Configurando Steam en «\(bottle.name)»…") { [barrica] in
+            try await barrica.runner(for: bottle).killServer()
+            try await Steam.configure(in: bottle, barrica: barrica)
+        }
+    }
+
+    func installSteam(in bottle: Bottle) {
+        perform("Instalando Steam en «\(bottle.name)»…") { [barrica] in
+            try await Steam.install(in: bottle, barrica: barrica)
+        }
+    }
+
+    // MARK: Motores y D3DMetal
+
+    func installEngine(from url: URL) {
+        perform("Instalando el motor…") { [barrica] in
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            if isDirectory.boolValue {
+                try await barrica.engines.install(folder: url)
+            } else {
+                try await barrica.engines.install(archive: url)
+            }
+        }
+    }
+
+    func registerEngine(at url: URL) {
+        perform("Registrando el Wine de \(url.lastPathComponent)…") { [barrica] in
+            try await barrica.engines.registerExternal(root: url)
+        }
+    }
+
+    func removeEngine(_ engine: Engine) {
+        do {
+            try barrica.engines.remove(id: engine.id)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func acceptGPTKLicense() {
+        do {
+            try barrica.gptk.acceptLicense()
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func importGPTK(from url: URL) {
+        // Sin sandbox no hace falta, pero no estorba: garantiza el acceso al archivo elegido.
+        let scoped = url.startAccessingSecurityScopedResource()
+        perform("Importando D3DMetal…") { [barrica] in
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            try await barrica.gptk.importGPTK(from: url)
+        }
+    }
+}
