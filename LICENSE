@@ -1,0 +1,30 @@
+MIT License
+
+Copyright (c) 2026 Herodes Lugo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Esta licencia cubre el código de Barrica (app, CLI, BarricaKit y scripts). El motor que
+genera engine/build-engine.sh contiene software de terceros con sus propias licencias:
+Wine (LGPL-2.1+, árbol FOSS de CrossOver), GnuTLS (LGPL-2.1+), FreeType (FTL/GPL-2),
+SDL2 (zlib), MoltenVK (Apache-2.0), DXMT v0.80 (MIT), DXVK-macOS (zlib), wine-mono y
+wine-gecko. D3DMetal es de Apple, no se incluye y cada usuario lo importa bajo la licencia
+del Game Porting Toolkit.
