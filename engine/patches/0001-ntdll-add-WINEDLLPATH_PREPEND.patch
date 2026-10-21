@@ -1,0 +1,29 @@
+--- a/dlls/ntdll/unix/loader.c	2026-10-20 20:48:56
++++ b/dlls/ntdll/unix/loader.c	2026-10-20 20:48:56
+@@ -387,13 +387,24 @@
+ static void set_dll_path(void)
+ {
+     char *p, *path = getenv( "WINEDLLPATH" );
+-    int i, count = 0;
++    /* Barrica: directories searched before the builtin dll dir, so a launcher can pick
++     * D3DMetal, DXMT or DXVK per process without touching the prefix or the engine. */
++    char *prepend = getenv( "WINEDLLPATH_PREPEND" );
++    int i, count = 0, prepend_count = 0;
+ 
+     if (path) for (p = path, count = 1; *p; p++) if (*p == ':') count++;
++    if (prepend) for (p = prepend, prepend_count = 1; *p; p++) if (*p == ':') prepend_count++;
+ 
+-    dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
++    dll_paths = malloc( (count + prepend_count + 2) * sizeof(*dll_paths) );
+     count = 0;
+ 
++    if (prepend)
++    {
++        prepend = strdup( prepend );
++        for (p = strtok( prepend, ":" ); p; p = strtok( NULL, ":" )) dll_paths[count++] = strdup( p );
++        free( prepend );
++    }
++
+     if (!build_dir) dll_paths[count++] = dll_dir;
+ 
+     if (path)

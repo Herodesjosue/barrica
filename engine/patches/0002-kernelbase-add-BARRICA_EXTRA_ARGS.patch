@@ -1,0 +1,66 @@
+--- a/dlls/kernelbase/process.c	2026-10-20 22:50:47
++++ b/dlls/kernelbase/process.c	2026-10-20 22:50:47
+@@ -499,7 +499,38 @@
+     RtlFreeUnicodeString( &titleW );
+     return ret;
+ }
++
++/* Barrica: argumentos extra para ejecutables concretos, p. ej.
++ * BARRICA_EXTRA_ARGS="steamwebhelper.exe=--in-process-gpu;otro.exe=--flag".
++ * Sirve para pasar a programas hijos (como el steamwebhelper de Steam) opciones que el
++ * programa padre no deja configurar. Devuelve una copia en el heap o NULL. */
++static WCHAR *barrica_extra_args( const WCHAR *app_name )
++{
++    WCHAR *env, *entry, *next, *eq, *result = NULL;
++    const WCHAR *base, *p;
++    DWORD len;
++
++    if (!app_name || !(len = GetEnvironmentVariableW( L"BARRICA_EXTRA_ARGS", NULL, 0 ))) return NULL;
++    if (!(env = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) ))) return NULL;
++    GetEnvironmentVariableW( L"BARRICA_EXTRA_ARGS", env, len );
+ 
++    for (base = p = app_name; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
++
++    for (entry = env; entry && *entry && !result; entry = next)
++    {
++        if ((next = wcschr( entry, ';' ))) *next++ = 0;
++        if (!(eq = wcschr( entry, '=' ))) continue;
++        *eq = 0;
++        if (!wcsicmp( entry, base ) && eq[1])
++        {
++            if ((result = RtlAllocateHeap( GetProcessHeap(), 0, (lstrlenW( eq + 1 ) + 1) * sizeof(WCHAR) )))
++                lstrcpyW( result, eq + 1 );
++        }
++    }
++    RtlFreeHeap( GetProcessHeap(), 0, env );
++    return result;
++}
++
+ /**********************************************************************
+  *           CreateProcessInternalW   (kernelbase.@)
+  */
+@@ -543,6 +574,24 @@
+     {
+         if (!(tidy_cmdline = get_file_name( cmd_line, name, ARRAY_SIZE(name) ))) return FALSE;
+         app_name = name;
++    }
++
++    /* Barrica: argumentos extra configurados por el lanzador */
++    {
++        WCHAR *extra = barrica_extra_args( app_name );
++        if (extra)
++        {
++            SIZE_T len = lstrlenW( tidy_cmdline ) + lstrlenW( extra ) + 2;
++            WCHAR *new_cmdline = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) );
++            if (new_cmdline)
++            {
++                swprintf( new_cmdline, len, L"%s %s", tidy_cmdline, extra );
++                TRACE( "Barrica: %s -> %s\n", debugstr_w(app_name), debugstr_w(new_cmdline) );
++                if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
++                tidy_cmdline = new_cmdline;
++            }
++            RtlFreeHeap( GetProcessHeap(), 0, extra );
++        }
+     }
+ 
+     /* CW Hack 24938 */
