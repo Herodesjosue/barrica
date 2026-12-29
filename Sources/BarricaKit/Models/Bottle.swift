@@ -32,6 +32,14 @@ public struct LaunchSettings: Codable, Sendable, Hashable {
     public var metalHUD: Bool
     /// Backend Metal 4 de D3DMetal 4 (beta). Apagado: en macOS 27 da cierres silenciosos.
     public var d3dmetalMetal4: Bool
+    /// Expone DirectX Raytracing (DXR) por hardware en D3DMetal (`D3DM_SUPPORT_DXR=1`, M3/M4+).
+    public var rayTracing: Bool
+    /// Habilita escalado MetalFX (DLSS → MetalFX) en D3DMetal (`D3DM_ENABLE_METALFX=1`).
+    public var metalFX: Bool
+    /// Límite de FPS coordinado (CoreAnimation en DXMT / `DXVK_FRAME_RATE` en DXVK). `nil` = sin límite.
+    public var maxFrameRate: Int?
+    /// Factor de escalado espacial MetalFX en DXMT (p. ej. 1.5 o 2.0). `nil` = apagado.
+    public var dxmtSpatialUpscale: Double?
     /// Envuelve el lanzador en un bundle auxiliar de categoría juego para activar Game Mode en macOS.
     public var gameMode: Bool
     public var wineDebug: String
@@ -41,7 +49,9 @@ public struct LaunchSettings: Codable, Sendable, Hashable {
 
     public init(
         graphics: GraphicsBackend = .auto, sync: SyncMode = .msync, advertiseAVX: Bool = false,
-        metalHUD: Bool = false, d3dmetalMetal4: Bool = false, gameMode: Bool = true,
+        metalHUD: Bool = false, d3dmetalMetal4: Bool = false, rayTracing: Bool = false,
+        metalFX: Bool = false, maxFrameRate: Int? = nil, dxmtSpatialUpscale: Double? = nil,
+        gameMode: Bool = true,
         wineDebug: String = "-all",
         environment: [String: String] = [:], dllOverrides: [String: String] = [:]
     ) {
@@ -50,6 +60,10 @@ public struct LaunchSettings: Codable, Sendable, Hashable {
         self.advertiseAVX = advertiseAVX
         self.metalHUD = metalHUD
         self.d3dmetalMetal4 = d3dmetalMetal4
+        self.rayTracing = rayTracing
+        self.metalFX = metalFX
+        self.maxFrameRate = maxFrameRate
+        self.dxmtSpatialUpscale = dxmtSpatialUpscale
         self.gameMode = gameMode
         self.wineDebug = wineDebug
         self.environment = environment
@@ -65,6 +79,10 @@ public struct LaunchSettings: Codable, Sendable, Hashable {
         advertiseAVX = try container.decodeIfPresent(Bool.self, forKey: .advertiseAVX) ?? defaults.advertiseAVX
         metalHUD = try container.decodeIfPresent(Bool.self, forKey: .metalHUD) ?? defaults.metalHUD
         d3dmetalMetal4 = try container.decodeIfPresent(Bool.self, forKey: .d3dmetalMetal4) ?? defaults.d3dmetalMetal4
+        rayTracing = try container.decodeIfPresent(Bool.self, forKey: .rayTracing) ?? defaults.rayTracing
+        metalFX = try container.decodeIfPresent(Bool.self, forKey: .metalFX) ?? defaults.metalFX
+        maxFrameRate = try container.decodeIfPresent(Int.self, forKey: .maxFrameRate)
+        dxmtSpatialUpscale = try container.decodeIfPresent(Double.self, forKey: .dxmtSpatialUpscale)
         gameMode = try container.decodeIfPresent(Bool.self, forKey: .gameMode) ?? defaults.gameMode
         wineDebug = try container.decodeIfPresent(String.self, forKey: .wineDebug) ?? defaults.wineDebug
         environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
@@ -79,12 +97,17 @@ public struct LaunchOverrides: Codable, Sendable, Hashable {
     public var advertiseAVX: Bool?
     public var metalHUD: Bool?
     public var d3dmetalMetal4: Bool?
+    public var rayTracing: Bool?
+    public var metalFX: Bool?
+    public var maxFrameRate: Int?
+    public var dxmtSpatialUpscale: Double?
     public var environment: [String: String]
     public var dllOverrides: [String: String]
 
     public init(
         graphics: GraphicsBackend? = nil, sync: SyncMode? = nil, advertiseAVX: Bool? = nil,
-        metalHUD: Bool? = nil, d3dmetalMetal4: Bool? = nil,
+        metalHUD: Bool? = nil, d3dmetalMetal4: Bool? = nil, rayTracing: Bool? = nil,
+        metalFX: Bool? = nil, maxFrameRate: Int? = nil, dxmtSpatialUpscale: Double? = nil,
         environment: [String: String] = [:], dllOverrides: [String: String] = [:]
     ) {
         self.graphics = graphics
@@ -92,6 +115,10 @@ public struct LaunchOverrides: Codable, Sendable, Hashable {
         self.advertiseAVX = advertiseAVX
         self.metalHUD = metalHUD
         self.d3dmetalMetal4 = d3dmetalMetal4
+        self.rayTracing = rayTracing
+        self.metalFX = metalFX
+        self.maxFrameRate = maxFrameRate
+        self.dxmtSpatialUpscale = dxmtSpatialUpscale
         self.environment = environment
         self.dllOverrides = dllOverrides
     }
@@ -103,6 +130,10 @@ public struct LaunchOverrides: Codable, Sendable, Hashable {
         advertiseAVX = try container.decodeIfPresent(Bool.self, forKey: .advertiseAVX)
         metalHUD = try container.decodeIfPresent(Bool.self, forKey: .metalHUD)
         d3dmetalMetal4 = try container.decodeIfPresent(Bool.self, forKey: .d3dmetalMetal4)
+        rayTracing = try container.decodeIfPresent(Bool.self, forKey: .rayTracing)
+        metalFX = try container.decodeIfPresent(Bool.self, forKey: .metalFX)
+        maxFrameRate = try container.decodeIfPresent(Int.self, forKey: .maxFrameRate)
+        dxmtSpatialUpscale = try container.decodeIfPresent(Double.self, forKey: .dxmtSpatialUpscale)
         environment = try container.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         dllOverrides = try container.decodeIfPresent([String: String].self, forKey: .dllOverrides) ?? [:]
     }
@@ -114,6 +145,10 @@ public struct LaunchOverrides: Codable, Sendable, Hashable {
         if let advertiseAVX { result.advertiseAVX = advertiseAVX }
         if let metalHUD { result.metalHUD = metalHUD }
         if let d3dmetalMetal4 { result.d3dmetalMetal4 = d3dmetalMetal4 }
+        if let rayTracing { result.rayTracing = rayTracing }
+        if let metalFX { result.metalFX = metalFX }
+        if let maxFrameRate { result.maxFrameRate = maxFrameRate > 0 ? maxFrameRate : nil }
+        if let dxmtSpatialUpscale { result.dxmtSpatialUpscale = dxmtSpatialUpscale > 1.0 ? dxmtSpatialUpscale : nil }
         result.environment.merge(environment) { _, game in game }
         result.dllOverrides.merge(dllOverrides) { _, game in game }
         return result

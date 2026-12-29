@@ -84,6 +84,8 @@ public enum LaunchPlanner {
             }
         }
 
+        var effectiveDLLOverrides = settings.dllOverrides
+
         switch backend {
         case .d3dmetal:
             guard engine.supports(.d3dmetal) else {
@@ -98,17 +100,40 @@ public enum LaunchPlanner {
             prepend.append(gptk.dllPath)
             environment["CX_APPLEGPTK_LIBD3DSHARED_PATH"] = gptk.libd3dshared.path
             environment["D3DM_MTL4"] = settings.d3dmetalMetal4 ? "1" : "0"
+            if settings.rayTracing { environment["D3DM_SUPPORT_DXR"] = "1" }
+            if settings.metalFX {
+                environment["D3DM_ENABLE_METALFX"] = "1"
+                if effectiveDLLOverrides["nvapi64"] == nil { effectiveDLLOverrides["nvapi64"] = "n" }
+                if effectiveDLLOverrides["nvngx-on-metalfx"] == nil { effectiveDLLOverrides["nvngx-on-metalfx"] = "n" }
+            }
         case .dxmt:
             guard let dxmt = engine.component("dxmt") else {
                 throw BarricaError.unsupported("El motor \(engine.manifest.name) no trae DXMT.")
             }
             prepend.append(dxmt)
+            if settings.metalFX {
+                environment["DXMT_ENABLE_NVEXT"] = "1"
+            }
+            var dxmtConfig: [String] = []
+            if let upscale = settings.dxmtSpatialUpscale, upscale > 1.0 {
+                environment["DXMT_METALFX_SPATIAL_SWAPCHAIN"] = "1"
+                dxmtConfig.append(String(format: "d3d11.metalSpatialUpscaleFactor=%.2f", upscale))
+            }
+            if let fps = settings.maxFrameRate, fps > 0 {
+                dxmtConfig.append("d3d11.preferredMaxFrameRate=\(fps)")
+            }
+            if !dxmtConfig.isEmpty {
+                environment["DXMT_CONFIG"] = dxmtConfig.joined(separator: ";")
+            }
         case .dxvk:
             guard let dxvk = engine.component("dxvk") else {
                 throw BarricaError.unsupported("El motor \(engine.manifest.name) no trae DXVK.")
             }
             prepend.append(dxvk)
             environment["DXVK_ASYNC"] = "1"
+            if let fps = settings.maxFrameRate, fps > 0 {
+                environment["DXVK_FRAME_RATE"] = String(fps)
+            }
         case .wined3d, .engineDefault, .auto:
             break
         }
@@ -130,8 +155,8 @@ public enum LaunchPlanner {
         if settings.advertiseAVX { environment["ROSETTA_ADVERTISE_AVX"] = "1" }
         if settings.metalHUD { environment["MTL_HUD_ENABLED"] = "1" }
         environment["WINEDEBUG"] = settings.wineDebug
-        if !settings.dllOverrides.isEmpty {
-            environment["WINEDLLOVERRIDES"] = settings.dllOverrides
+        if !effectiveDLLOverrides.isEmpty {
+            environment["WINEDLLOVERRIDES"] = effectiveDLLOverrides
                 .sorted { $0.key < $1.key }
                 .map { "\($0.key)=\($0.value)" }
                 .joined(separator: ";")

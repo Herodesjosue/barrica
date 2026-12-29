@@ -114,12 +114,35 @@ barrica play "Mi juego"          # --dry-run muestra la capa gráfica y el entor
 
 ```bash
 barrica doctor                              # Rosetta, motores, D3DMetal, límites
+barrica compat list                         # perfiles de compatibilidad automática (CompatDB)
+barrica compat update                       # actualiza compatdb.json desde GitHub
+barrica recipe list                         # recetas de dependencias (Visual C++, Steam, Epic, etc.)
+barrica recipe install Juegos vcrun2022-x64 # instala Visual C++ 2015–2022 en una botella
+barrica engine available                    # lista motores precompilados en GitHub Releases
+barrica engine download                     # descarga, verifica SHA-256 e instala el último motor
 barrica steam install Juegos                # Steam para Windows con el arreglo de la ventana negra
 barrica run Juegos ~/Downloads/setup.exe    # instaladores y .exe sueltos
 barrica wine Juegos winecfg                 # herramientas de Wine
 barrica bottle set Juegos --graphics dxmt --avx true --hud true
 barrica engine register "<carpeta con bin/wine>"   # usar un Wine que ya tengas (p. ej. el de Whisky)
+barrica update-check                        # comprueba si hay una nueva versión de Barrica
 ```
+
+### Soporte de vídeos y cinemáticas (GStreamer / Media Foundation)
+
+Juegos modernos basados en Media Foundation (como *Resident Evil 2 / 3 Remake* u otros títulos AAA)
+necesitan **GStreamer** para reproducir vídeos de introducción y cinemáticas sin saltarlos:
+
+1. Instala los dos paquetes oficiales universales de **GStreamer para macOS** desde
+   [gstreamer.freedesktop.org/download/#macos](https://gstreamer.freedesktop.org/download/#macos):
+   - Runtime (`gstreamer-1.0-<versión>-universal.pkg`)
+   - Desarrollo (`gstreamer-1.0-devel-<versión>-universal.pkg`, necesario solo si compilas el motor)
+   Ambos se instalan en `/Library/Frameworks/GStreamer.framework`.
+2. Compila o recompila el motor con GStreamer habilitado:
+   ```bash
+   CLEAN=1 WITH_GSTREAMER=1 engine/build-engine.sh wine bundle
+   barrica engine install ~/Library/Developer/Barrica/engine-build/stage/barrica-wine-26.3.0-1
+   ```
 
 Los datos viven en `~/Library/Application Support/Barrica` y los logs en `~/Library/Logs/Barrica`
 (`BARRICA_HOME` cambia la raíz, útil para pruebas).
@@ -164,8 +187,8 @@ Pruebas de BarricaKit: `swift test`.
   instaladores offline de GOG); para Epic es mejor Legendary.
 - **Steam** necesita el motor con los parches 0002 y 0003: sin el 0002 la ventana sale negra y sin el
   0003 se queda en el inicio de sesión sin conectar.
-- **Game Mode** de macOS no se activa con los juegos de Wine (pendiente: envolver el loader en un .app).
-- Sin GStreamer en el motor: algunos vídeos de introducción no se reproducen.
+- **Vídeos / cinemáticas (Media Foundation):** requieren compilar el motor con `WITH_GSTREAMER=1` y tener
+  instalado `GStreamer.framework` (ver sección de GStreamer arriba).
 
 ## Licencias
 

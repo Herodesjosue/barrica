@@ -88,7 +88,30 @@ public struct CompatStore: Sendable {
                 rating: .verified,
                 graphics: .d3dmetal,
                 advertiseAVX: true,
-                notes: ["DirectX 12: usa D3DMetal y anuncia AVX/AVX2 automáticamente."]
+                metalFX: true,
+                notes: ["DirectX 12: usa D3DMetal, AVX2 y escalado DLSS → MetalFX automáticamente."]
+            ),
+            CompatProfile(
+                id: "resident-evil-3",
+                name: "Resident Evil 3",
+                executables: ["re3.exe"],
+                rating: .verified,
+                graphics: .d3dmetal,
+                advertiseAVX: true,
+                rayTracing: true,
+                metalFX: true,
+                notes: ["RE Engine (DX12): usa D3DMetal, AVX2, DXR y MetalFX. Requiere GStreamer para las cinemáticas."]
+            ),
+            CompatProfile(
+                id: "resident-evil-2",
+                name: "Resident Evil 2",
+                executables: ["re2.exe"],
+                rating: .verified,
+                graphics: .d3dmetal,
+                advertiseAVX: true,
+                rayTracing: true,
+                metalFX: true,
+                notes: ["RE Engine (DX12): usa D3DMetal, AVX2, DXR y MetalFX. Requiere GStreamer para las cinemáticas."]
             ),
             CompatProfile(
                 id: "red-dead-redemption-2",

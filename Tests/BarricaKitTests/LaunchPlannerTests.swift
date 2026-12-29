@@ -121,4 +121,28 @@ struct LaunchPlannerTests {
         #expect(merged.sync == .msync)
         #expect(merged.environment == ["A": "1", "B": "2"])
     }
+
+    @Test func d3dmetalSetsRayTracingAndMetalFXWhenEnabled() throws {
+        let temp = try TemporaryDirectory()
+        let engine = try Fixtures.engine(in: temp)
+        let gptk = try Fixtures.gptk(in: temp)
+
+        let enabled = try LaunchPlanner.plan(
+            engine: engine,
+            settings: LaunchSettings(graphics: .d3dmetal, rayTracing: true, metalFX: true),
+            machine: .x86_64,
+            gptk: gptk
+        )
+        #expect(enabled.environment["D3DM_SUPPORT_DXR"] == "1")
+        #expect(enabled.environment["D3DM_ENABLE_METALFX"] == "1")
+
+        let disabled = try LaunchPlanner.plan(
+            engine: engine,
+            settings: LaunchSettings(graphics: .d3dmetal),
+            machine: .x86_64,
+            gptk: gptk
+        )
+        #expect(disabled.environment["D3DM_SUPPORT_DXR"] == nil)
+        #expect(disabled.environment["D3DM_ENABLE_METALFX"] == nil)
+    }
 }

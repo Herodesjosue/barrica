@@ -10,7 +10,7 @@ struct BarricaCLI: AsyncParsableCommand {
         subcommands: [
             Doctor.self, EngineCommand.self, BottleCommand.self, GPTKCommand.self,
             GameCommand.self, Play.self, Run.self, WineCommand.self, SteamCommand.self,
-            CompatCommand.self, RecipeCommand.self, UpdateCheckCommand.self,
+            CompatCommand.self, RecipeCommand.self, PSCommand.self, UpdateCheckCommand.self,
         ]
     )
 }
@@ -64,6 +64,8 @@ struct Doctor: AsyncParsableCommand {
     func run() async throws {
         let rosetta = (try? await Shell.run(URL(fileURLWithPath: "/usr/bin/arch"), ["-x86_64", "/usr/bin/true"]))?.succeeded ?? false
         print("Rosetta 2: \(rosetta ? "instalado" : "NO instalado (softwareupdate --install-rosetta --agree-to-license)")")
+        let hw = AppleSiliconInfo.current()
+        print("Hardware: \(hw.chipName) · \(hw.memoryGB) GB UMA (\(hw.performanceCores)P+\(hw.efficiencyCores)E) · Ray Tracing: \(hw.supportsHardwareRayTracing ? "sí" : "no")")
         let version = ProcessInfo.processInfo.operatingSystemVersion
         print("macOS: \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)")
         if version.majorVersion >= 28 {
@@ -78,6 +80,9 @@ struct Doctor: AsyncParsableCommand {
         } else {
             print("D3DMetal: \(gptk.licenseAccepted ? "no importado" : "no importado (licencia sin aceptar)") — \(GPTKStore.downloadPage.absoluteString)")
         }
+        let prefixes = ((try? barrica.bottles.list()) ?? []).map { barrica.bottles.prefix(for: $0) }
+        let cache = ShaderCacheManager.inspect(bottlePrefixes: prefixes)
+        print("Caché de shaders: \(cache.formattedSize)")
         print("Datos: \(barrica.paths.root.path)")
         print("Logs: \(barrica.paths.logs.path)")
     }
@@ -223,6 +228,10 @@ struct BottleCommand: AsyncParsableCommand {
         @Option(help: "Anunciar AVX/AVX2 a los juegos (true/false).") var avx: Bool?
         @Option(help: "HUD de rendimiento de Metal (true/false).") var hud: Bool?
         @Option(help: "Backend Metal 4 de D3DMetal 4 (true/false).") var metal4: Bool?
+        @Option(name: .customLong("ray-tracing"), help: "Exponer Ray Tracing DXR en D3DMetal (true/false).") var rayTracing: Bool?
+        @Option(name: .customLong("metalfx"), help: "Activar escalado MetalFX en D3DMetal (true/false).") var metalFX: Bool?
+        @Option(name: .customLong("max-fps"), help: "Límite de FPS en DXMT/DXVK (0 = sin límite).") var maxFPS: Int?
+        @Option(name: .customLong("dxmt-upscale"), help: "Escalado espacial MetalFX en DXMT (1.0 = apagado, 1.25, 1.5, 2.0).") var dxmtUpscale: Double?
         @Option(help: "RetinaMode (true/false).") var retina: Bool?
         @Option(help: "Versión de Windows.") var windows: WindowsVersion?
         @Option(name: .customLong("env"), help: "CLAVE=VALOR (repetible); CLAVE= la quita.") var environment: [String] = []
@@ -238,6 +247,10 @@ struct BottleCommand: AsyncParsableCommand {
             if let avx { target.launch.advertiseAVX = avx }
             if let hud { target.launch.metalHUD = hud }
             if let metal4 { target.launch.d3dmetalMetal4 = metal4 }
+            if let rayTracing { target.launch.rayTracing = rayTracing }
+            if let metalFX { target.launch.metalFX = metalFX }
+            if let maxFPS { target.launch.maxFrameRate = maxFPS > 0 ? maxFPS : nil }
+            if let dxmtUpscale { target.launch.dxmtSpatialUpscale = dxmtUpscale > 1.0 ? dxmtUpscale : nil }
             // CLAVE= (vacío) la quita: una variable vacía sigue «definida» para dyld y para Wine.
             for (key, value) in try parseEnvironment(environment) {
                 target.launch.environment[key] = value.isEmpty ? nil : value
@@ -246,6 +259,9 @@ struct BottleCommand: AsyncParsableCommand {
             if let retina, retina != target.retinaMode {
                 try await runner.apply(retinaMode: retina)
                 target.retinaMode = retina
+            }
+            if metalFX == true {
+                try await runner.applyMetalFXSupport(gptk: barrica.gptk.current())
             }
             if let windows, windows != target.windowsVersion {
                 try await runner.apply(windowsVersion: windows)
@@ -553,6 +569,34 @@ struct RecipeCommand: AsyncParsableCommand {
             }
             let target = try barrica.bottles.bottle(matching: bottle)
             _ = try await RecipeRunner.install(recipe, in: target, barrica: barrica) { print($0) }
+        }
+    }
+}
+
+struct PSCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "ps",
+        abstract: "Muestra los procesos .exe y servicios de Wine activos por botella."
+    )
+    @Flag(help: "Incluir también los servicios internos de Wine (services.exe, wineserver…).")
+    var all = false
+
+    func run() async throws {
+        let bottles = (try? barrica.bottles.list()) ?? []
+        let active = WineProcessMonitor.activeProcesses(for: bottles, paths: barrica.paths)
+        let visible = all ? active : active.filter { !$0.isSystemService }
+        if visible.isEmpty {
+            print(active.isEmpty
+                  ? "No hay procesos de Wine activos en ninguna botella."
+                  : "No hay aplicaciones/juegos activos (\(active.count) servicios internos de Wine; usa --all para verlos).")
+            return
+        }
+        let names = Dictionary(uniqueKeysWithValues: bottles.map { ($0.id, $0.name) })
+        for proc in visible {
+            let bottleName = proc.bottleID.flatMap { names[$0] } ?? "Botella desconocida"
+            let kind = proc.isSystemService ? "servicio" : "app"
+            print("[\(bottleName)]  PID \(proc.pid)  (\(kind))  \(proc.executableName)")
+            print("    \(proc.command)")
         }
     }
 }

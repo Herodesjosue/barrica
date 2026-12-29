@@ -80,7 +80,39 @@ struct D3DMetalView: View {
 
     var body: some View {
         Form {
-            Section("Estado") {
+            Section("Apple Silicon y Rendimiento") {
+                LabeledContent("Chip", value: model.hardware.chipName)
+                if model.hardware.performanceCores > 0 {
+                    LabeledContent(
+                        "Núcleos CPU",
+                        value: "\(model.hardware.performanceCores) rendimiento · \(model.hardware.efficiencyCores) eficiencia"
+                    )
+                }
+                LabeledContent(
+                    "Memoria unificada",
+                    value: "\(model.hardware.memoryGB) GB (presupuesto seguro ~\(model.hardware.recommendedGameBudgetGB) GB)"
+                )
+                LabeledContent("Ray Tracing por hardware") {
+                    Label(
+                        model.hardware.supportsHardwareRayTracing ? "Compatible (Metal)" : "No disponible en este chip",
+                        systemImage: model.hardware.supportsHardwareRayTracing ? "checkmark.seal.fill" : "xmark.circle"
+                    )
+                    .foregroundStyle(model.hardware.supportsHardwareRayTracing ? .green : .secondary)
+                }
+                if model.hardware.isLowMemoryProfile {
+                    Text("En equipos de 16 GB o menos, cierra apps pesadas antes de jugar y mantén Modo Retina apagado para evitar uso de swap.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("Caché de shaders") {
+                LabeledContent("Espacio ocupado", value: model.shaderCache.formattedSize)
+                Button("Limpiar caché de shaders (Metal / DXMT / DXVK)") {
+                    model.clearShaderCache()
+                }
+                .disabled(model.activity != nil || model.shaderCache.totalBytes == 0)
+            }
+            Section("Estado de D3DMetal") {
                 if let current = model.gptkInstalls.first {
                     LabeledContent("D3DMetal", value: current.version)
                     LabeledContent("Ubicación", value: current.root.path)

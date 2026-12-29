@@ -7,7 +7,16 @@
 engine/build-engine.sh                 # todos los pasos
 engine/build-engine.sh wine bundle     # solo algunos
 CLEAN=1 engine/build-engine.sh wine    # reconfigurar Wine desde cero
+CLEAN=1 WITH_GSTREAMER=1 engine/build-engine.sh wine bundle   # compilar con soporte multimedia GStreamer
 ```
+
+### Soporte opcional de GStreamer (Media Foundation y cinemáticas)
+
+Para habilitar `winegstreamer.so` (necesario para reproducir vídeos y cinemáticas de juegos como *Resident Evil 2/3* sin saltarlos):
+
+1. Instala el paquete **runtime** y el paquete **development** universales oficiales desde
+   `https://gstreamer.freedesktop.org/download/#macos` (quedan en `/Library/Frameworks/GStreamer.framework`).
+2. Compila el motor pasando `WITH_GSTREAMER=1` (junto con `CLEAN=1` si ya existía un `build-wine` anterior sin GStreamer).
 
 Pasos:
 

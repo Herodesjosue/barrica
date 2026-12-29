@@ -27,6 +27,8 @@ public struct CompatProfile: Codable, Sendable, Hashable, Identifiable {
     public var graphics: GraphicsBackend?
     public var advertiseAVX: Bool?
     public var d3dmetalMetal4: Bool?
+    public var rayTracing: Bool?
+    public var metalFX: Bool?
     public var extraArguments: [String]
     public var dllOverrides: [String: String]
     public var environment: [String: String]
@@ -41,6 +43,8 @@ public struct CompatProfile: Codable, Sendable, Hashable, Identifiable {
         graphics: GraphicsBackend? = nil,
         advertiseAVX: Bool? = nil,
         d3dmetalMetal4: Bool? = nil,
+        rayTracing: Bool? = nil,
+        metalFX: Bool? = nil,
         extraArguments: [String] = [],
         dllOverrides: [String: String] = [:],
         environment: [String: String] = [:],
@@ -54,6 +58,8 @@ public struct CompatProfile: Codable, Sendable, Hashable, Identifiable {
         self.graphics = graphics
         self.advertiseAVX = advertiseAVX
         self.d3dmetalMetal4 = d3dmetalMetal4
+        self.rayTracing = rayTracing
+        self.metalFX = metalFX
         self.extraArguments = extraArguments
         self.dllOverrides = dllOverrides
         self.environment = environment
@@ -70,6 +76,8 @@ public struct CompatProfile: Codable, Sendable, Hashable, Identifiable {
         graphics = try c.decodeIfPresent(GraphicsBackend.self, forKey: .graphics)
         advertiseAVX = try c.decodeIfPresent(Bool.self, forKey: .advertiseAVX)
         d3dmetalMetal4 = try c.decodeIfPresent(Bool.self, forKey: .d3dmetalMetal4)
+        rayTracing = try c.decodeIfPresent(Bool.self, forKey: .rayTracing)
+        metalFX = try c.decodeIfPresent(Bool.self, forKey: .metalFX)
         extraArguments = try c.decodeIfPresent([String].self, forKey: .extraArguments) ?? []
         dllOverrides = try c.decodeIfPresent([String: String].self, forKey: .dllOverrides) ?? [:]
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
@@ -91,6 +99,8 @@ public struct CompatProfile: Codable, Sendable, Hashable, Identifiable {
             graphics: graphics,
             advertiseAVX: advertiseAVX,
             d3dmetalMetal4: d3dmetalMetal4,
+            rayTracing: rayTracing,
+            metalFX: metalFX,
             environment: environment,
             dllOverrides: dllOverrides
         )

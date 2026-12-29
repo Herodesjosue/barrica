@@ -9,6 +9,7 @@ struct BottlesView: View {
     @State private var editing: Bottle?
     @State private var recipesBottle: Bottle?
     @State private var scanningBottle: Bottle?
+    @State private var processesBottle: Bottle?
     @State private var deleting: Bottle?
     @State private var installerTarget: Bottle?
     @State private var pickingInstaller = false
@@ -28,7 +29,12 @@ struct BottlesView: View {
                 }
             } else {
                 List(model.bottles) { bottle in
-                    BottleRow(bottle: bottle, onRecipes: { recipesBottle = bottle }, onSettings: { editing = bottle })
+                    BottleRow(
+                        bottle: bottle,
+                        onProcesses: { processesBottle = bottle },
+                        onRecipes: { recipesBottle = bottle },
+                        onSettings: { editing = bottle }
+                    )
                         .contextMenu { actions(for: bottle) }
                         .swipeActions { Button("Borrar", role: .destructive) { deleting = bottle } }
                 }
@@ -48,6 +54,7 @@ struct BottlesView: View {
         .sheet(item: $editing) { bottle in BottleSettingsSheet(bottle: bottle, original: bottle) }
         .sheet(item: $recipesBottle) { bottle in BottleRecipesSheet(bottleID: bottle.id) }
         .sheet(item: $scanningBottle) { bottle in BottleScanSheet(bottle: bottle) }
+        .sheet(item: $processesBottle) { bottle in BottleProcessesSheet(bottle: bottle) }
         // SwiftUI pone isPresented a false antes de llamar al completion: la botella va aparte.
         .fileImporter(isPresented: $pickingInstaller, allowedContentTypes: [.windowsExecutable]) { result in
             if case .success(let url) = result, let bottle = installerTarget { model.runInstaller(url, in: bottle) }
@@ -71,6 +78,7 @@ struct BottlesView: View {
 
     @ViewBuilder
     private func actions(for bottle: Bottle) -> some View {
+        Button("Ver procesos activos…") { processesBottle = bottle }
         Button("Buscar juegos instalados…") { scanningBottle = bottle }
         Button("Dependencias y recetas…") { recipesBottle = bottle }
         Button("Abrir unidad C:") { model.openDriveC(bottle) }
@@ -106,10 +114,12 @@ struct BottlesView: View {
 struct BottleRow: View {
     @Environment(AppModel.self) private var model
     let bottle: Bottle
+    let onProcesses: () -> Void
     let onRecipes: () -> Void
     let onSettings: () -> Void
 
     var body: some View {
+        let activeUser = model.userProcesses(in: bottle)
         HStack(spacing: 12) {
             Image(systemName: "shippingbox.fill")
                 .font(.title2)
@@ -117,6 +127,21 @@ struct BottleRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(bottle.name).font(.headline)
+                    if !activeUser.isEmpty {
+                        Button(action: onProcesses) {
+                            Label(
+                                activeUser.count == 1 ? "1 activo" : "\(activeUser.count) activos",
+                                systemImage: "circle.fill"
+                            )
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .barricaGlassBadge(tint: .green)
+                        }
+                        .buttonStyle(.plain)
+                        .help(activeUser.map(\.executableName).joined(separator: ", "))
+                    }
                     if bottle.isolateHostDrive {
                         Label("Aislada", systemImage: "lock.shield.fill")
                             .font(.caption2.weight(.medium))
@@ -292,6 +317,85 @@ struct BottleScanSheet: View {
     }
 }
 
+struct BottleProcessesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let bottle: Bottle
+
+    var body: some View {
+        let all = model.processes(in: bottle)
+        let userProcs = all.filter { !$0.isSystemService }
+        let serviceProcs = all.filter { $0.isSystemService }
+
+        VStack(spacing: 0) {
+            if all.isEmpty {
+                ContentUnavailableView {
+                    Label("Sin procesos activos", systemImage: "checkmark.circle")
+                } description: {
+                    Text("No hay ningún ejecutable ni servicio de Wine corriendo en «\(bottle.name)».")
+                }
+            } else {
+                List {
+                    if !userProcs.isEmpty {
+                        Section("Aplicaciones y juegos (\(userProcs.count))") {
+                            ForEach(userProcs) { proc in
+                                processRow(proc)
+                            }
+                        }
+                    }
+                    if !serviceProcs.isEmpty {
+                        Section("Servicios internos de Wine (\(serviceProcs.count))") {
+                            ForEach(serviceProcs) { proc in
+                                processRow(proc)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 620, height: 460)
+        .task { await model.refreshLiveProcesses() }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if !all.isEmpty {
+                    Button("Cerrar todos", role: .destructive) {
+                        model.kill(bottle)
+                    }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Cerrar") { dismiss() }
+            }
+        }
+    }
+
+    private func processRow(_ proc: LiveWineProcess) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: proc.isSystemService ? "gearshape" : "app.fill")
+                .foregroundStyle(proc.isSystemService ? Color.secondary : Color.green)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(proc.executableName).font(.headline)
+                    Text("PID \(proc.pid)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Text(proc.command)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("Cerrar") { model.terminateProcess(proc, force: false) }
+                .barricaSecondaryActionStyle()
+                .controlSize(.small)
+            Button("Forzar", role: .destructive) { model.terminateProcess(proc, force: true) }
+                .controlSize(.small)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
 struct NewBottleSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -359,6 +463,11 @@ struct BottleSettingsSheet: View {
                 }
                 .disabled(isRunning)
                 Toggle("Modo Retina", isOn: $bottle.retinaMode)
+                if bottle.retinaMode {
+                    Text("Aviso: Modo Retina multiplica por 4 los píxeles a renderizar. En juegos 3D es mejor dejarlo apagado y usar MetalFX.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             Section {
                 Toggle("Aislar archivos del Mac (sandbox + ocultar Z: y carpetas personales)", isOn: $bottle.isolateHostDrive)
@@ -380,6 +489,22 @@ struct BottleSettingsSheet: View {
                 }
                 .disabled(isRunning)
                 Toggle("Game Mode de macOS", isOn: $bottle.launch.gameMode)
+                Toggle("Ray Tracing por hardware (DXR en D3DMetal)", isOn: $bottle.launch.rayTracing)
+                    .disabled(!model.hardware.supportsHardwareRayTracing)
+                Toggle("Escalado MetalFX (DLSS → MetalFX)", isOn: $bottle.launch.metalFX)
+                Picker("Límite de FPS (DXMT / DXVK)", selection: $bottle.launch.maxFrameRate) {
+                    Text("Sin límite").tag(Int?.none)
+                    Text("30 FPS").tag(Int?.some(30))
+                    Text("60 FPS").tag(Int?.some(60))
+                    Text("90 FPS").tag(Int?.some(90))
+                    Text("120 FPS").tag(Int?.some(120))
+                }
+                Picker("Escalado espacial DXMT", selection: $bottle.launch.dxmtSpatialUpscale) {
+                    Text("Apagado").tag(Double?.none)
+                    Text("1.25× (calidad)").tag(Double?.some(1.25))
+                    Text("1.5× (equilibrado)").tag(Double?.some(1.5))
+                    Text("2.0× (rendimiento)").tag(Double?.some(2.0))
+                }
                 Toggle("Anunciar AVX/AVX2", isOn: $bottle.launch.advertiseAVX)
                 Toggle("HUD de Metal", isOn: $bottle.launch.metalHUD)
                 Toggle("Metal 4 en D3DMetal (beta)", isOn: $bottle.launch.d3dmetalMetal4)
@@ -387,7 +512,7 @@ struct BottleSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 650)
+        .frame(width: 560, height: 740)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {

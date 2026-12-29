@@ -112,7 +112,7 @@ struct GameCard: View {
     @State private var isHovering = false
 
     var body: some View {
-        let isRunning = model.running[game.id] != nil
+        let isRunning = model.isRunning(game)
         let profile = model.compatProfile(for: game)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
@@ -174,6 +174,11 @@ struct GameCard: View {
             withAnimation(.easeOut(duration: 0.16)) { isHovering = hovering }
         }
         .contextMenu {
+            if isRunning {
+                Button("Detener", role: .destructive) { model.stop(game) }
+                Button("Forzar cierre", role: .destructive) { model.stop(game, force: true) }
+                Divider()
+            }
             Button("Ajustes…") { editing = game }
             Button("Ver log") { showingLog = game }
             if let url = try? model.barrica.executableURL(for: game) {
@@ -337,6 +342,23 @@ struct GameSettingsSheet: View {
                         Text(backend.displayName).tag(Optional(backend))
                     }
                 }
+                InheritedToggle(title: "Ray Tracing (DXR)", value: $game.overrides.rayTracing)
+                InheritedToggle(title: "Escalado MetalFX", value: $game.overrides.metalFX)
+                Picker("Límite de FPS", selection: $game.overrides.maxFrameRate) {
+                    Text("Como la botella").tag(Int?.none)
+                    Text("Sin límite").tag(Int?.some(0))
+                    Text("30 FPS").tag(Int?.some(30))
+                    Text("60 FPS").tag(Int?.some(60))
+                    Text("90 FPS").tag(Int?.some(90))
+                    Text("120 FPS").tag(Int?.some(120))
+                }
+                Picker("Escalado espacial DXMT", selection: $game.overrides.dxmtSpatialUpscale) {
+                    Text("Como la botella").tag(Double?.none)
+                    Text("Apagado").tag(Double?.some(1.0))
+                    Text("1.25×").tag(Double?.some(1.25))
+                    Text("1.5×").tag(Double?.some(1.5))
+                    Text("2.0×").tag(Double?.some(2.0))
+                }
                 InheritedToggle(title: "Anunciar AVX/AVX2", value: $game.overrides.advertiseAVX)
                 InheritedToggle(title: "HUD de Metal", value: $game.overrides.metalHUD)
                 InheritedToggle(title: "Metal 4 en D3DMetal (beta)", value: $game.overrides.d3dmetalMetal4)
@@ -352,7 +374,7 @@ struct GameSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 560)
+        .frame(width: 560, height: 670)
         .onAppear {
             argumentsText = CommandLineArguments.join(game.arguments)
             originalArguments = argumentsText

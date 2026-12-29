@@ -28,11 +28,14 @@ final class AppModel {
     var gptkInstalls: [GPTKInstall] = []
     var gptkLicenseAccepted = false
     var running: [UUID: RunningGame] = [:]
+    var liveProcesses: [LiveWineProcess] = []
     var icons: [UUID: NSImage] = [:]
     var compatProfiles: [UUID: CompatProfile] = [:]
     var remoteEngines: [RemoteEngineRelease] = []
     var loadingRemoteEngines = false
     var availableUpdate: AppUpdateRelease?
+    let hardware = AppleSiliconInfo.current()
+    var shaderCache = ShaderCacheSummary(totalBytes: 0, itemCount: 0)
     private var iconURLs: [UUID: URL] = [:]
 
     /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
@@ -44,6 +47,52 @@ final class AppModel {
         ResourceLimits.raiseOpenFileLimit()
         reload()
         checkForUpdates(silent: true)
+        startProcessMonitor()
+    }
+
+    private func startProcessMonitor() {
+        Task { [weak self] in
+            while let self {
+                await self.refreshLiveProcesses()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    func refreshLiveProcesses() async {
+        let currentBottles = bottles
+        let currentPaths = barrica.paths
+        let found = await Task.detached(priority: .utility) {
+            WineProcessMonitor.activeProcesses(for: currentBottles, paths: currentPaths)
+        }.value
+        if found != liveProcesses {
+            liveProcesses = found
+        }
+    }
+
+    func liveProcesses(for game: Game) -> [LiveWineProcess] {
+        let exeURL = try? barrica.executableURL(for: game)
+        return liveProcesses.filter { WineProcessMonitor.matches(game: game, executableURL: exeURL, process: $0) }
+    }
+
+    func isRunning(_ game: Game) -> Bool {
+        running[game.id] != nil || !liveProcesses(for: game).isEmpty
+    }
+
+    func processes(in bottle: Bottle) -> [LiveWineProcess] {
+        liveProcesses.filter { $0.bottleID == bottle.id }
+    }
+
+    func userProcesses(in bottle: Bottle) -> [LiveWineProcess] {
+        liveProcesses.filter { $0.bottleID == bottle.id && !$0.isSystemService }
+    }
+
+    func terminateProcess(_ process: LiveWineProcess, force: Bool = false) {
+        WineProcessMonitor.terminate(pid: process.pid, force: force)
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            await refreshLiveProcesses()
+        }
     }
 
     func reload() {
@@ -56,6 +105,26 @@ final class AppModel {
         gptkLicenseAccepted = barrica.gptk.licenseAccepted
         refreshCompatProfiles()
         refreshIcons()
+        refreshShaderCache()
+    }
+
+    func refreshShaderCache() {
+        let prefixes = bottles.map { barrica.bottles.prefix(for: $0) }
+        Task {
+            let summary = await Task.detached(priority: .utility) {
+                ShaderCacheManager.inspect(bottlePrefixes: prefixes)
+            }.value
+            self.shaderCache = summary
+        }
+    }
+
+    func clearShaderCache() {
+        let prefixes = bottles.map { barrica.bottles.prefix(for: $0) }
+        perform("Limpiando caché de shaders…") {
+            _ = await Task.detached(priority: .utility) {
+                ShaderCacheManager.clear(bottlePrefixes: prefixes)
+            }.value
+        }
     }
 
     func compatProfile(for game: Game) -> CompatProfile? {
@@ -175,8 +244,22 @@ final class AppModel {
         }
     }
 
-    func stop(_ game: Game) {
-        running[game.id]?.process.terminate()
+    func stop(_ game: Game, force: Bool = false) {
+        let live = liveProcesses(for: game)
+        if let session = running[game.id] {
+            if force {
+                WineProcessMonitor.terminate(pid: session.process.processIdentifier, force: true)
+            } else {
+                session.process.terminate()
+            }
+        }
+        for proc in live {
+            WineProcessMonitor.terminate(pid: proc.pid, force: force)
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            await refreshLiveProcesses()
+        }
     }
 
     func addGame(name: String, executable: URL, bottle: Bottle) {
@@ -234,12 +317,16 @@ final class AppModel {
             if bottle.retinaMode != previous.retinaMode { try await runner.apply(retinaMode: bottle.retinaMode) }
             if bottle.windowsVersion != previous.windowsVersion { try await runner.apply(windowsVersion: bottle.windowsVersion) }
             if bottle.isolateHostDrive != previous.isolateHostDrive { try runner.apply(isolateHostDrive: bottle.isolateHostDrive) }
+            if bottle.launch.metalFX && !previous.launch.metalFX {
+                try await runner.applyMetalFXSupport(gptk: barrica.gptk.current())
+            }
             try barrica.bottles.save(bottle)
         }
     }
 
     func hasRunningGames(in bottle: Bottle) -> Bool {
         games.contains { $0.bottleID == bottle.id && running[$0.id] != nil }
+            || !userProcesses(in: bottle).isEmpty
     }
 
     func delete(_ bottle: Bottle) {

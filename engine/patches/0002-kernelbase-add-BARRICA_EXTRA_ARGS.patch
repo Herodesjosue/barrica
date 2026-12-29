@@ -39,7 +39,7 @@
  /**********************************************************************
   *           CreateProcessInternalW   (kernelbase.@)
   */
-@@ -543,6 +574,25 @@
+@@ -543,6 +574,24 @@
      {
          if (!(tidy_cmdline = get_file_name( cmd_line, name, ARRAY_SIZE(name) ))) return FALSE;
          app_name = name;

@@ -47,6 +47,7 @@ cat > "$HOST_APP/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
     <key>LSSupportsGameMode</key><true/>
+    <key>NSAppSleepDisabled</key><true/>
     <key>LSBackgroundOnly</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
@@ -70,6 +71,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
     <key>LSSupportsGameMode</key><true/>
+    <key>NSAppSleepDisabled</key><true/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

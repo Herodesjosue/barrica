@@ -82,6 +82,28 @@ public struct WineRunner: Sendable {
         )
     }
 
+    /// Configura el shim `nvngx-on-metalfx` de Apple (DLSS + Frame Generation → MetalFX)
+    /// dentro del registro y `system32` de la botella cuando hay un GPTK compatible importado.
+    public func applyMetalFXSupport(gptk: GPTKInstall?) async throws {
+        guard let gptk else { return }
+        let fm = FileManager.default
+        let nvngxSource = gptk.dllPath.appending(path: "x86_64-windows/nvngx-on-metalfx.dll")
+        guard fm.fileExists(atPath: nvngxSource.path) else { return }
+
+        let system32 = prefix.appending(path: "drive_c/windows/system32", directoryHint: .isDirectory)
+        try fm.createDirectory(at: system32, withIntermediateDirectories: true)
+        let nvngxDest = system32.appending(path: "nvngx.dll")
+        if !fm.fileExists(atPath: nvngxDest.path) {
+            try? fm.copyItem(at: nvngxSource, to: nvngxDest)
+        }
+        try await Registry.set(
+            #"HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore"#,
+            value: "FullPath",
+            string: #"C:\windows\system32"#,
+            using: self
+        )
+    }
+
     /// Oculta o restaura el enlace `dosdevices/z:` y desconecta los enlaces de carpetas personales de macOS.
     public func apply(isolateHostDrive: Bool) throws {
         let dosdevices = prefix.appending(path: "dosdevices", directoryHint: .isDirectory)
