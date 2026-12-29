@@ -23,6 +23,7 @@ struct BarricaApp: App {
             CommandGroup(after: .newItem) {
                 Button("Recargar") { model.reload() }
                     .keyboardShortcut("r")
+                Button("Buscar actualizaciones…") { model.checkForUpdates(silent: false) }
             }
         }
     }
@@ -63,6 +64,20 @@ struct ContentView: View {
                 Label(item.title, systemImage: item.symbol).tag(item)
             }
             .listStyle(.sidebar)
+            .safeAreaInset(edge: .bottom) {
+                if let update = model.availableUpdate {
+                    Button {
+                        NSWorkspace.shared.open(update.downloadURL ?? update.releaseURL)
+                    } label: {
+                        Label("Actualizar a v\(update.version)", systemImage: "arrow.down.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .barricaProminentActionStyle()
+                    .controlSize(.small)
+                    .padding(10)
+                }
+            }
             .navigationSplitViewColumnWidth(min: 185, ideal: 205, max: 240)
         } detail: {
             switch section ?? .library {

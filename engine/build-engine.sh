@@ -190,6 +190,22 @@ step_wine() {
     # llama sin comprobar y Wine se cae al arrancar en esos sistemas (ac_cv_func_pipe2=no).
     # OpenGL no se fuerza con --with-opengl: en macOS winemac.drv usa CGL, y el check de EGL
     # (solo para X11/Wayland) haría fallar configure.
+    # GStreamer (opcional, para cinemáticas y vídeos dentro de juegos):
+    # activa WITH_GSTREAMER=1 teniendo instalado GStreamer.framework (x86_64/universal) en /Library/Frameworks.
+    local gst_flag="--without-gstreamer"
+    local pkg_libdir="$DEPS/lib/pkgconfig"
+    local extra_cppflags=""
+    local extra_ldflags=""
+    if [ "${WITH_GSTREAMER:-0}" = 1 ]; then
+        local gst_fw="/Library/Frameworks/GStreamer.framework/Versions/1.0"
+        [ -d "$gst_fw/lib/pkgconfig" ] || die "WITH_GSTREAMER=1 requiere GStreamer.framework en /Library/Frameworks"
+        gst_flag="--with-gstreamer"
+        pkg_libdir="$pkg_libdir:$gst_fw/lib/pkgconfig"
+        extra_cppflags=" -I$gst_fw/include"
+        extra_ldflags=" -L$gst_fw/lib -Wl,-rpath,$gst_fw/lib"
+        log "GStreamer habilitado desde $gst_fw"
+    fi
+
     if [ ! -f Makefile ]; then
         log "configure"
         arch -x86_64 /usr/bin/env PATH="$TOOLS/bin:$BASE_PATH:$mingw" \
@@ -199,16 +215,16 @@ step_wine() {
             --disable-tests \
             --with-mingw \
             --with-coreaudio --with-cups --with-freetype --with-gnutls --with-opencl \
-            --with-sdl --with-vulkan --with-unwind \
+            --with-sdl --with-vulkan --with-unwind "$gst_flag" \
             --without-alsa --without-capi --without-dbus --without-ffmpeg --without-fontconfig \
-            --without-gphoto --without-gssapi --without-gstreamer --without-inotify --without-krb5 \
+            --without-gphoto --without-gssapi --without-inotify --without-krb5 \
             --without-netapi --without-oss --without-pcap --without-pulse --without-sane \
             --without-udev --without-usb --without-v4l2 --without-wayland --without-x \
             CC="/usr/bin/clang -arch x86_64" CXX="/usr/bin/clang++ -arch x86_64" OBJC="/usr/bin/clang -arch x86_64" \
             CFLAGS="$host_cflags" OBJCFLAGS="$host_cflags" CROSSCFLAGS="-O2" \
-            CPPFLAGS="-I$DEPS/include" LDFLAGS="$ldflags" \
+            CPPFLAGS="-I$DEPS/include$extra_cppflags" LDFLAGS="$ldflags$extra_ldflags" \
             BISON="$TOOLS/bin/bison" \
-            PKG_CONFIG="$TOOLS/bin/pkgconf" PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig" \
+            PKG_CONFIG="$TOOLS/bin/pkgconf" PKG_CONFIG_LIBDIR="$pkg_libdir" \
             ac_cv_func_pipe2=no \
             > "$BUILD_ROOT/logs/wine-configure.log" 2>&1 \
             || { tail -30 "$BUILD_ROOT/logs/wine-configure.log"; die "falló configure de Wine"; }

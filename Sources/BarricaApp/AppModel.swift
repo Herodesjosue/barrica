@@ -32,6 +32,7 @@ final class AppModel {
     var compatProfiles: [UUID: CompatProfile] = [:]
     var remoteEngines: [RemoteEngineRelease] = []
     var loadingRemoteEngines = false
+    var availableUpdate: AppUpdateRelease?
     private var iconURLs: [UUID: URL] = [:]
 
     /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
@@ -42,6 +43,7 @@ final class AppModel {
     init() {
         ResourceLimits.raiseOpenFileLimit()
         reload()
+        checkForUpdates(silent: true)
     }
 
     func reload() {
@@ -293,6 +295,55 @@ final class AppModel {
     func installRecipe(_ recipe: Recipe, in bottle: Bottle) {
         perform("Instalando \(recipe.name) en «\(bottle.name)»…") { [barrica] in
             _ = try await RecipeRunner.install(recipe, in: bottle, barrica: barrica)
+        }
+    }
+
+    func cloneBottle(_ bottle: Bottle) {
+        perform("Clonando «\(bottle.name)»…") { [barrica] in
+            try await barrica.runner(for: bottle).killServer()
+            _ = try barrica.bottles.clone(bottle, newName: "\(bottle.name) (copia)")
+        }
+    }
+
+    func exportBottle(_ bottle: Bottle, to url: URL) {
+        perform("Exportando «\(bottle.name)»…") { [barrica] in
+            try await barrica.runner(for: bottle).killServer()
+            try await barrica.bottles.exportArchive(of: bottle, to: url)
+        }
+    }
+
+    func importBottle(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        perform("Importando botella…") { [barrica] in
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            _ = try await barrica.bottles.importArchive(from: url)
+        }
+    }
+
+    func scanGames(in bottle: Bottle) -> [DiscoveredExecutable] {
+        BottleScanner.scan(bottle: bottle, barrica: barrica)
+    }
+
+    func addDiscoveredGame(_ item: DiscoveredExecutable, in bottle: Bottle) {
+        let game = Game(name: item.name, bottleID: bottle.id, executable: item.windowsPath)
+        do {
+            try barrica.library.save(game)
+            reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func checkForUpdates(silent: Bool = false) {
+        Task {
+            do {
+                availableUpdate = try await AppUpdateClient.checkLatest()
+                if !silent && availableUpdate == nil {
+                    errorMessage = "Ya tienes la versión más reciente de Barrica (\(AppUpdateClient.currentVersion))."
+                }
+            } catch {
+                if !silent { errorMessage = error.localizedDescription }
+            }
         }
     }
 

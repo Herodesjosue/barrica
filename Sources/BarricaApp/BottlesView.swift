@@ -1,14 +1,18 @@
+import AppKit
 import BarricaKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BottlesView: View {
     @Environment(AppModel.self) private var model
     @State private var creating = false
     @State private var editing: Bottle?
     @State private var recipesBottle: Bottle?
+    @State private var scanningBottle: Bottle?
     @State private var deleting: Bottle?
     @State private var installerTarget: Bottle?
     @State private var pickingInstaller = false
+    @State private var importingBackup = false
 
     var body: some View {
         Group {
@@ -33,7 +37,9 @@ struct BottlesView: View {
         }
         .navigationTitle("Botellas")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { importingBackup = true } label: { Label("Importar respaldo", systemImage: "square.and.arrow.down") }
+                    .help("Importar un respaldo .tar.gz de una botella")
                 Button { creating = true } label: { Label("Nueva botella", systemImage: "plus") }
                     .disabled(model.engines.isEmpty)
             }
@@ -41,10 +47,14 @@ struct BottlesView: View {
         .sheet(isPresented: $creating) { NewBottleSheet() }
         .sheet(item: $editing) { bottle in BottleSettingsSheet(bottle: bottle, original: bottle) }
         .sheet(item: $recipesBottle) { bottle in BottleRecipesSheet(bottleID: bottle.id) }
+        .sheet(item: $scanningBottle) { bottle in BottleScanSheet(bottle: bottle) }
         // SwiftUI pone isPresented a false antes de llamar al completion: la botella va aparte.
         .fileImporter(isPresented: $pickingInstaller, allowedContentTypes: [.windowsExecutable]) { result in
             if case .success(let url) = result, let bottle = installerTarget { model.runInstaller(url, in: bottle) }
             installerTarget = nil
+        }
+        .fileImporter(isPresented: $importingBackup, allowedContentTypes: [.gzip, UTType(filenameExtension: "gz") ?? .data]) { result in
+            if case .success(let url) = result { model.importBottle(from: url) }
         }
         .confirmationDialog(
             "¿Borrar «\(deleting?.name ?? "")»?",
@@ -61,6 +71,7 @@ struct BottlesView: View {
 
     @ViewBuilder
     private func actions(for bottle: Bottle) -> some View {
+        Button("Buscar juegos instalados…") { scanningBottle = bottle }
         Button("Dependencias y recetas…") { recipesBottle = bottle }
         Button("Abrir unidad C:") { model.openDriveC(bottle) }
         Button("Ejecutar instalador (.exe)…") {
@@ -70,6 +81,9 @@ struct BottlesView: View {
         Button("Instalar Steam") { model.installSteam(in: bottle) }
         Button("Reparar Steam (ventana negra)") { model.fixSteam(in: bottle) }
         Divider()
+        Button("Clonar botella") { model.cloneBottle(bottle) }
+        Button("Exportar respaldo…") { exportBottleWithPanel(bottle) }
+        Divider()
         Button("Configuración de Wine (winecfg)") { model.runTool("winecfg", in: bottle) }
         Button("Editor del registro (regedit)") { model.runTool("regedit", in: bottle) }
         Button("Administrador de tareas") { model.runTool("taskmgr", in: bottle) }
@@ -77,6 +91,15 @@ struct BottlesView: View {
         Button("Ajustes…") { editing = bottle }
         Button("Cerrar todos sus procesos") { model.kill(bottle) }
         Button("Borrar…", role: .destructive) { deleting = bottle }
+    }
+
+    private func exportBottleWithPanel(_ bottle: Bottle) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(PathSafety.sanitizeFileName(bottle.name)).barrica-bottle.tar.gz"
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            model.exportBottle(bottle, to: url)
+        }
     }
 }
 
@@ -101,6 +124,14 @@ struct BottleRow: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .barricaGlassBadge(tint: .blue)
+                    }
+                    if bottle.blockNetwork {
+                        Label("Sin red", systemImage: "wifi.slash")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .barricaGlassBadge(tint: .orange)
                     }
                 }
                 Text("\(bottle.windowsVersion.displayName) · \(bottle.launch.graphics.displayName) · \(model.engine(for: bottle)?.manifest.name ?? bottle.engineID)")
@@ -201,6 +232,66 @@ struct BottleRecipesSheet: View {
     }
 }
 
+struct BottleScanSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let bottle: Bottle
+    @State private var items: [DiscoveredExecutable] = []
+    @State private var addedIDs: Set<String> = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if items.isEmpty {
+                ContentUnavailableView {
+                    Label("No se encontraron juegos nuevos", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Escaneé Program Files, Games y Steam dentro de «\(bottle.name)» y no encontré ejecutables nuevos que añadir.")
+                }
+            } else {
+                List(items) { item in
+                    HStack(spacing: 12) {
+                        GameIconView(image: AppModel.extractIcon(from: item.executableURL), name: item.name, size: 40)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(item.name).font(.headline)
+                                if let profile = item.matchedProfile {
+                                    CompatBadge(profile: profile)
+                                }
+                            }
+                            Text(item.windowsPath)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if addedIDs.contains(item.id) {
+                            Label("Añadido", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.green)
+                        } else {
+                            Button("Añadir") {
+                                model.addDiscoveredGame(item, in: bottle)
+                                addedIDs.insert(item.id)
+                            }
+                            .barricaSecondaryActionStyle()
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .frame(width: 600, height: 460)
+        .onAppear {
+            items = model.scanGames(in: bottle)
+        }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Cerrar") { dismiss() }
+            }
+        }
+    }
+}
+
 struct NewBottleSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -270,11 +361,12 @@ struct BottleSettingsSheet: View {
                 Toggle("Modo Retina", isOn: $bottle.retinaMode)
             }
             Section {
-                Toggle("Ocultar disco del Mac (unidad Z:)", isOn: $bottle.isolateHostDrive)
+                Toggle("Aislar archivos del Mac (sandbox + ocultar Z: y carpetas personales)", isOn: $bottle.isolateHostDrive)
+                Toggle("Bloquear acceso a internet (sin red IP)", isOn: $bottle.blockNetwork)
             } header: {
-                Text("Seguridad")
+                Text("Seguridad y aislamiento")
             } footer: {
-                Text("Impide que los programas de esta botella accedan a tus archivos de macOS. Solo permite ejecutar programas instalados dentro de la unidad C: de la botella.")
+                Text("Aplica un sandbox del sistema operativo que impide acceder a tus carpetas personales de macOS (Escritorio, Documentos, Descargas, llaves SSH) y, si lo activas, bloquea toda conexión de red. Con el aislamiento de archivos activo solo podrás lanzar programas dentro de la unidad C: de la botella.")
                     .font(.caption)
             }
             Section("Por defecto para sus juegos") {
@@ -287,6 +379,7 @@ struct BottleSettingsSheet: View {
                     Text("Ninguna").tag(SyncMode.none)
                 }
                 .disabled(isRunning)
+                Toggle("Game Mode de macOS", isOn: $bottle.launch.gameMode)
                 Toggle("Anunciar AVX/AVX2", isOn: $bottle.launch.advertiseAVX)
                 Toggle("HUD de Metal", isOn: $bottle.launch.metalHUD)
                 Toggle("Metal 4 en D3DMetal (beta)", isOn: $bottle.launch.d3dmetalMetal4)
@@ -294,7 +387,7 @@ struct BottleSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        .frame(width: 540, height: 650)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {

@@ -10,7 +10,7 @@ struct BarricaCLI: AsyncParsableCommand {
         subcommands: [
             Doctor.self, EngineCommand.self, BottleCommand.self, GPTKCommand.self,
             GameCommand.self, Play.self, Run.self, WineCommand.self, SteamCommand.self,
-            CompatCommand.self, RecipeCommand.self,
+            CompatCommand.self, RecipeCommand.self, UpdateCheckCommand.self,
         ]
     )
 }
@@ -553,6 +553,22 @@ struct RecipeCommand: AsyncParsableCommand {
             }
             let target = try barrica.bottles.bottle(matching: bottle)
             _ = try await RecipeRunner.install(recipe, in: target, barrica: barrica) { print($0) }
+        }
+    }
+}
+
+struct UpdateCheckCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "update-check",
+        abstract: "Comprueba si hay una versión más reciente de Barrica en GitHub Releases."
+    )
+
+    func run() async throws {
+        if let update = try await AppUpdateClient.checkLatest() {
+            print("Nueva versión disponible: v\(update.version) (actual: v\(AppUpdateClient.currentVersion))")
+            print("Descarga: \((update.downloadURL ?? update.releaseURL).absoluteString)")
+        } else {
+            print("Barrica está actualizado (v\(AppUpdateClient.currentVersion)).")
         }
     }
 }

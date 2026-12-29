@@ -65,7 +65,13 @@ public struct Barrica: Sendable {
         }
         let (runner, plan) = try plan(executable: executable, in: bottle, overrides: game.overrides)
         let extraArgs = plan.extraArguments.filter { !game.arguments.contains($0) }
-        let process = try runner.launch(executable: executable, arguments: extraArgs + game.arguments, plan: plan, logName: game.name)
+        let process = try runner.launch(
+            executable: executable,
+            arguments: extraArgs + game.arguments,
+            plan: plan,
+            logName: game.name,
+            gptkRoot: gptk.current()?.root
+        )
         // Solo si sigue en la biblioteca: una copia vieja no debe resucitar un juego borrado.
         if var current = try? library.game(matching: game.id.uuidString) {
             current.lastPlayed = Date()
@@ -77,7 +83,13 @@ public struct Barrica: Sendable {
     /// Lanza un .exe suelto en una botella (instaladores, herramientas).
     public func run(executable: URL, in bottle: Bottle, arguments: [String] = [], overrides: LaunchOverrides = LaunchOverrides()) throws -> (WineProcess, LaunchPlan) {
         let (runner, plan) = try plan(executable: executable, in: bottle, overrides: overrides)
-        let process = try runner.launch(executable: executable, arguments: arguments, plan: plan, logName: executable.deletingPathExtension().lastPathComponent)
+        let process = try runner.launch(
+            executable: executable,
+            arguments: arguments,
+            plan: plan,
+            logName: executable.deletingPathExtension().lastPathComponent,
+            gptkRoot: gptk.current()?.root
+        )
         return (process, plan)
     }
 

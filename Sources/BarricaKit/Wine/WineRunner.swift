@@ -82,7 +82,7 @@ public struct WineRunner: Sendable {
         )
     }
 
-    /// Oculta o restaura el enlace `dosdevices/z:` que expone la raíz del disco del Mac a Wine.
+    /// Oculta o restaura el enlace `dosdevices/z:` y desconecta los enlaces de carpetas personales de macOS.
     public func apply(isolateHostDrive: Bool) throws {
         let dosdevices = prefix.appending(path: "dosdevices", directoryHint: .isDirectory)
         let zDrive = dosdevices.appending(path: "z:")
@@ -91,6 +91,7 @@ public struct WineRunner: Sendable {
             if fm.fileExists(atPath: zDrive.path) || (try? fm.destinationOfSymbolicLink(atPath: zDrive.path)) != nil {
                 try fm.removeItem(at: zDrive)
             }
+            try BottleSandbox.disconnectUserFolders(in: prefix)
         } else {
             try fm.createDirectory(at: dosdevices, withIntermediateDirectories: true)
             if (try? fm.destinationOfSymbolicLink(atPath: zDrive.path)) == nil && !fm.fileExists(atPath: zDrive.path) {
@@ -109,18 +110,58 @@ public struct WineRunner: Sendable {
         _ = try await Shell.run(engine.wineserver, ["-k"], environment: environment())
     }
 
+    /// Localiza el binario auxiliar `BarricaGameHost.app` dentro del bundle de Barrica, si existe.
+    static func gameHostBinary() -> URL? {
+        let bundleURL = Bundle.main.bundleURL
+        let candidates = [
+            bundleURL.appending(path: "Contents/Helpers/BarricaGameHost.app/Contents/MacOS/BarricaGameHost"),
+            URL(fileURLWithPath: "/Applications/Barrica.app/Contents/Helpers/BarricaGameHost.app/Contents/MacOS/BarricaGameHost"),
+        ]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
     /// Lanza un ejecutable y devuelve el proceso sin esperar. El directorio de trabajo es el del .exe,
     /// que es donde la mayoría de juegos buscan sus datos.
-    public func launch(executable: URL, arguments: [String] = [], plan: LaunchPlan, logName: String) throws -> WineProcess {
+    public func launch(executable: URL, arguments: [String] = [], plan: LaunchPlan, logName: String, gptkRoot: URL? = nil) throws -> WineProcess {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let safeName = PathSafety.sanitizeFileName(logName)
         let logFolder = paths.logs.appending(path: bottle.id.uuidString, directoryHint: .isDirectory)
         Self.pruneLogs(in: logFolder, keep: 24)
         let log = logFolder.appending(path: "\(stamp)-\(safeName).log")
+
+        var launchEnv = environment(plan.environment)
+        var launchExecutable = engine.wine
+        var launchArguments = [executable.path] + arguments
+
+        // Aislamiento a nivel de sistema operativo mediante Seatbelt (sandbox-exec)
+        if bottle.isolateHostDrive || bottle.blockNetwork {
+            let bottleFolder = prefix.deletingLastPathComponent()
+            if bottle.isolateHostDrive {
+                let privateTmp = bottleFolder.appending(path: "tmp", directoryHint: .isDirectory)
+                try? FileManager.default.createDirectory(at: privateTmp, withIntermediateDirectories: true)
+                launchEnv["TMPDIR"] = privateTmp.path
+            }
+            let profile = BottleSandbox.profile(
+                bottleFolder: bottleFolder,
+                engineRoot: engine.root,
+                gptkRoot: gptkRoot,
+                isolateHostDrive: bottle.isolateHostDrive,
+                blockNetwork: bottle.blockNetwork
+            )
+            launchArguments = ["-p", profile, launchExecutable.path] + launchArguments
+            launchExecutable = BottleSandbox.sandboxExec
+        }
+
+        // Envolver con BarricaGameHost.app para activar Game Mode de macOS
+        if bottle.launch.gameMode, let host = Self.gameHostBinary() {
+            launchArguments = [launchExecutable.path] + launchArguments
+            launchExecutable = host
+        }
+
         return try WineProcess(
-            executable: engine.wine,
-            arguments: [executable.path] + arguments,
-            environment: environment(plan.environment),
+            executable: launchExecutable,
+            arguments: launchArguments,
+            environment: launchEnv,
             currentDirectory: executable.deletingLastPathComponent(),
             logURL: log
         )

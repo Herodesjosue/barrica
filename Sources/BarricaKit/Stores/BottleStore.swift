@@ -67,4 +67,57 @@ public struct BottleStore: Sendable {
     public func delete(_ bottle: Bottle) throws {
         try FileManager.default.removeItem(at: folder(for: bottle))
     }
+
+    /// Clona una botella existente (instantáneo y copy-on-write en APFS) con un nuevo UUID.
+    @discardableResult
+    public func clone(_ bottle: Bottle, newName: String) throws -> Bottle {
+        var copy = bottle
+        copy.id = UUID()
+        copy.name = newName
+        copy.createdAt = Date()
+        let src = folder(for: bottle)
+        let dst = folder(for: copy)
+        try FileManager.default.copyItem(at: src, to: dst)
+        try save(copy)
+        return copy
+    }
+
+    /// Exporta una botella completa (ajustes + disco C: + partidas guardadas) a un `.tar.gz`.
+    public func exportArchive(of bottle: Bottle, to destination: URL) async throws {
+        let src = folder(for: bottle)
+        guard FileManager.default.fileExists(atPath: src.path) else {
+            throw BarricaError.bottleNotFound(bottle.name)
+        }
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try await Shell.check(Shell.tar, ["-czf", destination.path, "-C", src.path, "."])
+    }
+
+    /// Importa una botella desde un respaldo `.tar.gz`, validando contra Tar Slip y asignando un UUID nuevo.
+    @discardableResult
+    public func importArchive(from archive: URL, name: String? = nil) async throws -> Bottle {
+        try paths.createDirectories()
+        let staging = paths.bottles.appending(path: ".import-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let listing = try await Shell.check(Shell.tar, ["-tzf", archive.path])
+        try PathSafety.validateArchiveEntries(listing.output.components(separatedBy: .newlines))
+        try await Shell.check(Shell.tar, ["-xzf", archive.path, "-C", staging.path])
+
+        let jsonURL = staging.appending(path: Bottle.fileName)
+        guard var bottle = try? JSONFile.read(Bottle.self, from: jsonURL) else {
+            throw BarricaError.unsupported("El archivo no parece un respaldo válido de botella de Barrica.")
+        }
+        bottle.id = UUID()
+        if let name, !name.isEmpty { bottle.name = name }
+        bottle.createdAt = Date()
+
+        let destination = folder(for: bottle)
+        try FileManager.default.moveItem(at: staging, to: destination)
+        try save(bottle)
+        return bottle
+    }
 }
