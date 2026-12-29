@@ -42,7 +42,14 @@ struct LibraryView: View {
         }
         .navigationTitle("Biblioteca")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    model.updateCompatDB()
+                } label: {
+                    Label("Actualizar compatibilidad", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .help("Actualizar base de compatibilidad desde GitHub")
+
                 Button {
                     importing = true
                 } label: {
@@ -106,6 +113,7 @@ struct GameCard: View {
 
     var body: some View {
         let isRunning = model.running[game.id] != nil
+        let profile = model.compatProfile(for: game)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 GameIconView(image: model.icon(for: game), name: game.name, size: 56)
@@ -118,6 +126,8 @@ struct GameCard: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .barricaGlassBadge(tint: .green)
+                } else if let profile {
+                    CompatBadge(profile: profile)
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -128,7 +138,7 @@ struct GameCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(game.overrides.graphics?.displayName ?? "Gráficos de la botella")
+                Text(graphicsSummary(profile: profile))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -173,6 +183,51 @@ struct GameCard: View {
             Button("Quitar de la biblioteca", role: .destructive) { model.remove(game) }
         }
     }
+
+    private func graphicsSummary(profile: CompatProfile?) -> String {
+        if let explicit = game.overrides.graphics {
+            return explicit.displayName
+        }
+        if let profile {
+            var parts: [String] = []
+            if let gfx = profile.graphics { parts.append("Auto · \(gfx.displayName)") }
+            else { parts.append("Perfil automático") }
+            if profile.advertiseAVX == true { parts.append("AVX") }
+            return parts.joined(separator: " · ")
+        }
+        return "Gráficos de la botella"
+    }
+}
+
+struct CompatBadge: View {
+    let profile: CompatProfile
+
+    private var color: Color {
+        switch profile.rating {
+        case .verified: .green
+        case .playable: .blue
+        case .unsupported: .orange
+        }
+    }
+
+    private var symbol: String {
+        switch profile.rating {
+        case .verified: "checkmark.seal.fill"
+        case .playable: "sparkles"
+        case .unsupported: "exclamationmark.triangle.fill"
+        }
+    }
+
+    var body: some View {
+        Label(profile.rating.displayName, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .barricaGlassBadge(tint: color)
+            .help(profile.notes.isEmpty ? "Perfil automático: \(profile.name)" : profile.notes.joined(separator: "\n"))
+    }
 }
 
 struct AddGameSheet: View {
@@ -182,6 +237,7 @@ struct AddGameSheet: View {
     @State private var name = ""
     @State private var bottleID: UUID?
     @State private var previewIcon: NSImage?
+    @State private var matchedProfile: CompatProfile?
 
     var body: some View {
         Form {
@@ -201,11 +257,30 @@ struct AddGameSheet: View {
                     LabeledContent("Arquitectura", value: machine.is64Bit ? "64 bits" : "32 bits")
                 }
             }
+            if let profile = matchedProfile {
+                Section("Perfil automático detectado") {
+                    LabeledContent("Compatibilidad") {
+                        CompatBadge(profile: profile)
+                    }
+                    if let graphics = profile.graphics {
+                        LabeledContent("Capa recomendada", value: graphics.displayName)
+                    }
+                    if profile.advertiseAVX == true {
+                        LabeledContent("AVX / AVX2", value: "Activado automáticamente")
+                    }
+                    ForEach(profile.notes, id: \.self) { note in
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(profile.rating == .unsupported ? .orange : .secondary)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 520)
         .onAppear {
-            name = executable.deletingPathExtension().lastPathComponent
+            matchedProfile = model.compatProfile(for: executable)
+            name = matchedProfile?.name ?? executable.deletingPathExtension().lastPathComponent
             bottleID = (model.bottles.first {
                 executable.path.hasPrefix(model.barrica.bottles.folder(for: $0).path + "/")
             } ?? model.bottles.first)?.id

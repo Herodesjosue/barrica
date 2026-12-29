@@ -7,6 +7,7 @@ public struct Barrica: Sendable {
     public let bottles: BottleStore
     public let library: GameLibrary
     public let gptk: GPTKStore
+    public let compat: CompatStore
 
     public init(paths: BarricaPaths = .default) {
         self.paths = paths
@@ -14,6 +15,7 @@ public struct Barrica: Sendable {
         bottles = BottleStore(paths: paths)
         library = GameLibrary(paths: paths)
         gptk = GPTKStore(paths: paths)
+        compat = CompatStore(paths: paths)
     }
 
     public func runner(for bottle: Bottle) throws -> WineRunner {
@@ -23,11 +25,25 @@ public struct Barrica: Sendable {
     /// Resuelve qué se va a ejecutar y con qué entorno, sin lanzar nada.
     public func plan(executable: URL, in bottle: Bottle, overrides: LaunchOverrides = LaunchOverrides()) throws -> (WineRunner, LaunchPlan) {
         let runner = try runner(for: bottle)
-        var settings = overrides.applied(to: bottle.launch)
+        let profile = compat.match(executable: executable)
+        // Precedencia: botella < perfil automático de CompatDB < overrides manuales del juego.
+        var base = bottle.launch
+        if let profile {
+            var profileOverrides = profile.launchOverrides
+            // La capa gráfica del perfil se aplica solo cuando la botella está en modo automático;
+            // LaunchPlanner la resuelve con fallback seguro si faltase D3DMetal.
+            profileOverrides.graphics = nil
+            base = profileOverrides.applied(to: base)
+        }
+        var settings = overrides.applied(to: base)
         // La sincronización es de la botella: un juego con otra distinta chocaría con el wineserver.
         settings.sync = bottle.launch.sync
         let plan = try LaunchPlanner.plan(
-            engine: runner.engine, settings: settings, machine: PEFile.machine(of: executable), gptk: gptk.current()
+            engine: runner.engine,
+            settings: settings,
+            machine: PEFile.machine(of: executable),
+            gptk: gptk.current(),
+            compatProfile: profile
         )
         return (runner, plan)
     }
@@ -48,7 +64,8 @@ public struct Barrica: Sendable {
             throw BarricaError.unsupported("No existe \(executable.path).")
         }
         let (runner, plan) = try plan(executable: executable, in: bottle, overrides: game.overrides)
-        let process = try runner.launch(executable: executable, arguments: game.arguments, plan: plan, logName: game.name)
+        let extraArgs = plan.extraArguments.filter { !game.arguments.contains($0) }
+        let process = try runner.launch(executable: executable, arguments: extraArgs + game.arguments, plan: plan, logName: game.name)
         // Solo si sigue en la biblioteca: una copia vieja no debe resucitar un juego borrado.
         if var current = try? library.game(matching: game.id.uuidString) {
             current.lastPlayed = Date()

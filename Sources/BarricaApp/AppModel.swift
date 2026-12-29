@@ -29,6 +29,7 @@ final class AppModel {
     var gptkLicenseAccepted = false
     var running: [UUID: RunningGame] = [:]
     var icons: [UUID: NSImage] = [:]
+    var compatProfiles: [UUID: CompatProfile] = [:]
     private var iconURLs: [UUID: URL] = [:]
 
     /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
@@ -49,7 +50,33 @@ final class AppModel {
         }
         gptkInstalls = barrica.gptk.list()
         gptkLicenseAccepted = barrica.gptk.licenseAccepted
+        refreshCompatProfiles()
         refreshIcons()
+    }
+
+    func compatProfile(for game: Game) -> CompatProfile? {
+        compatProfiles[game.id]
+    }
+
+    func compatProfile(for executable: URL) -> CompatProfile? {
+        barrica.compat.match(executable: executable)
+    }
+
+    func updateCompatDB() {
+        perform("Actualizando base de compatibilidad…") { [barrica] in
+            _ = try await barrica.compat.update()
+        }
+    }
+
+    private func refreshCompatProfiles() {
+        var resolved: [UUID: CompatProfile] = [:]
+        for game in games {
+            if let url = try? barrica.executableURL(for: game),
+               let profile = barrica.compat.match(executable: url) {
+                resolved[game.id] = profile
+            }
+        }
+        compatProfiles = resolved
     }
 
     func icon(for game: Game) -> NSImage? {

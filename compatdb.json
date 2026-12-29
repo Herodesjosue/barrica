@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-29",
+  "profiles": [
+    {
+      "id": "steam",
+      "name": "Steam",
+      "executables": ["steam.exe"],
+      "rating": "verified",
+      "environment": {
+        "BARRICA_EXTRA_ARGS": "steamwebhelper.exe=--in-process-gpu"
+      },
+      "notes": [
+        "Se inyecta el arreglo de ventana negra para la interfaz Chromium de Steam."
+      ]
+    },
+    {
+      "id": "miside",
+      "name": "MiSide",
+      "executables": ["misidefull.exe", "miside.exe"],
+      "rating": "verified",
+      "graphics": "d3dmetal",
+      "notes": [
+        "Motor Unity (DirectX 11, 64 bits). D3DMetal ofrece el mejor rendimiento."
+      ]
+    },
+    {
+      "id": "cyberpunk-2077",
+      "name": "Cyberpunk 2077",
+      "executables": ["cyberpunk2077.exe"],
+      "rating": "verified",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "DirectX 12: usa D3DMetal y anuncia AVX/AVX2 automáticamente."
+      ]
+    },
+    {
+      "id": "red-dead-redemption-2",
+      "name": "Red Dead Redemption 2",
+      "executables": ["rdr2.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "Requiere AVX y D3DMetal en macOS con Apple Silicon."
+      ]
+    },
+    {
+      "id": "elden-ring",
+      "name": "Elden Ring",
+      "executables": ["eldenring.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "notes": [
+        "DirectX 12 con D3DMetal. El modo online con Easy Anti-Cheat no funciona en Mac."
+      ]
+    },
+    {
+      "id": "god-of-war",
+      "name": "God of War",
+      "executables": ["gow.exe"],
+      "rating": "verified",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "Requiere AVX2 y D3DMetal."
+      ]
+    },
+    {
+      "id": "god-of-war-ragnarok",
+      "name": "God of War Ragnarök",
+      "executables": ["gowr.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "DirectX 12: requiere D3DMetal y AVX2."
+      ]
+    },
+    {
+      "id": "the-last-of-us-part-1",
+      "name": "The Last of Us Part I",
+      "executables": ["tlou-i.exe", "tlou-i-l.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "Requiere D3DMetal y AVX2; la compilación inicial de shaders puede tardar."
+      ]
+    },
+    {
+      "id": "starfield",
+      "name": "Starfield",
+      "executables": ["starfield.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "DirectX 12: requiere D3DMetal y AVX2."
+      ]
+    },
+    {
+      "id": "ghost-of-tsushima",
+      "name": "Ghost of Tsushima",
+      "executables": ["ghostoftsushima.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "DirectX 12 con D3DMetal y AVX2."
+      ]
+    },
+    {
+      "id": "witcher-3",
+      "name": "The Witcher 3: Wild Hunt",
+      "executables": ["witcher3.exe"],
+      "rating": "verified",
+      "graphics": "d3dmetal",
+      "notes": [
+        "Funciona bien con D3DMetal tanto en modo DirectX 11 como DirectX 12."
+      ]
+    },
+    {
+      "id": "baldurs-gate-3",
+      "name": "Baldur's Gate 3",
+      "executables": ["bg3.exe", "bg3_dx11.exe"],
+      "rating": "verified",
+      "graphics": "d3dmetal",
+      "notes": [
+        "El ejecutable DirectX 11 suele ofrecer la mejor estabilidad con D3DMetal."
+      ]
+    },
+    {
+      "id": "skyrim-se",
+      "name": "The Elder Scrolls V: Skyrim Special Edition",
+      "executables": ["skyrimse.exe", "skyrimselauncher.exe"],
+      "rating": "verified",
+      "graphics": "dxmt",
+      "dllOverrides": {
+        "xaudio2_7": "n,b"
+      },
+      "notes": [
+        "DXMT ofrece gran fluidez en DirectX 11 y se aplica el arreglo de audio xaudio2_7."
+      ]
+    },
+    {
+      "id": "fallout-4",
+      "name": "Fallout 4",
+      "executables": ["fallout4.exe", "fallout4launcher.exe"],
+      "rating": "verified",
+      "graphics": "dxmt",
+      "dllOverrides": {
+        "xaudio2_7": "n,b"
+      },
+      "notes": [
+        "Usa DXMT y el override de xaudio2_7 para evitar cortes de audio."
+      ]
+    },
+    {
+      "id": "gta-v",
+      "name": "Grand Theft Auto V",
+      "executables": ["gta5.exe", "playgtav.exe"],
+      "rating": "playable",
+      "graphics": "dxmt",
+      "notes": [
+        "Modo historia jugable con DXMT. GTA Online usa BattlEye y no funciona en Mac."
+      ]
+    },
+    {
+      "id": "hogwarts-legacy",
+      "name": "Hogwarts Legacy",
+      "executables": ["hogwartslegacy.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "advertiseAVX": true,
+      "notes": [
+        "DirectX 12: usa D3DMetal y AVX2."
+      ]
+    },
+    {
+      "id": "palworld",
+      "name": "Palworld",
+      "executables": ["palworld-win64-shipping.exe"],
+      "rating": "playable",
+      "graphics": "d3dmetal",
+      "notes": [
+        "Unreal Engine: D3DMetal ofrece mejor compatibilidad."
+      ]
+    },
+    {
+      "id": "hades",
+      "name": "Hades / Hades II",
+      "executables": ["hades.exe", "hades2.exe"],
+      "rating": "verified",
+      "graphics": "dxmt",
+      "notes": [
+        "DirectX 11 ligero: excelente rendimiento con DXMT."
+      ]
+    },
+    {
+      "id": "hollow-knight",
+      "name": "Hollow Knight",
+      "executables": ["hollow_knight.exe"],
+      "rating": "verified",
+      "graphics": "dxmt"
+    },
+    {
+      "id": "notepad-plusplus",
+      "name": "Notepad++",
+      "executables": ["notepad++.exe"],
+      "rating": "verified",
+      "graphics": "wined3d",
+      "notes": [
+        "Aplicación de escritorio GDI: WineD3D es ligero y suficiente."
+      ]
+    },
+    {
+      "id": "valorant",
+      "name": "VALORANT",
+      "executables": ["valorant-win64-shipping.exe", "valorant.exe"],
+      "rating": "unsupported",
+      "notes": [
+        "Usa Riot Vanguard (anti-cheat de kernel), incompatible con Wine en macOS."
+      ]
+    },
+    {
+      "id": "fortnite",
+      "name": "Fortnite",
+      "executables": ["fortniteclient-win64-shipping.exe"],
+      "rating": "unsupported",
+      "notes": [
+        "Usa Easy Anti-Cheat / BattlEye de kernel, incompatible con Wine en macOS."
+      ]
+    },
+    {
+      "id": "league-of-legends",
+      "name": "League of Legends",
+      "executables": ["league of legends.exe", "leagueclient.exe"],
+      "rating": "unsupported",
+      "notes": [
+        "Usa Riot Vanguard (anti-cheat de kernel), incompatible con Wine en macOS."
+      ]
+    },
+    {
+      "id": "apex-legends",
+      "name": "Apex Legends",
+      "executables": ["r5apex.exe", "r5apex_dx12.exe"],
+      "rating": "unsupported",
+      "notes": [
+        "Usa Easy Anti-Cheat de kernel, incompatible con Wine en macOS."
+      ]
+    }
+  ]
+}

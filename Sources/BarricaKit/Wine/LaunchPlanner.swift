@@ -7,6 +7,24 @@ public struct LaunchPlan: Sendable, Equatable {
     public var environment: [String: String]
     /// Avisos para mostrar al usuario (p. ej. «D3DMetal solo es de 64 bits»).
     public var notes: [String]
+    /// Nombre del perfil de compatibilidad aplicado automáticamente, si coincidió alguno.
+    public var matchedProfile: String?
+    /// Argumentos extra sugeridos por el perfil de compatibilidad.
+    public var extraArguments: [String]
+
+    public init(
+        backend: GraphicsBackend,
+        environment: [String: String],
+        notes: [String],
+        matchedProfile: String? = nil,
+        extraArguments: [String] = []
+    ) {
+        self.backend = backend
+        self.environment = environment
+        self.notes = notes
+        self.matchedProfile = matchedProfile
+        self.extraArguments = extraArguments
+    }
 }
 
 public enum LaunchPlanner {
@@ -14,12 +32,20 @@ public enum LaunchPlanner {
         engine: Engine,
         settings: LaunchSettings,
         machine: PEMachine?,
-        gptk: GPTKInstall?
+        gptk: GPTKInstall?,
+        compatProfile: CompatProfile? = nil
     ) throws -> LaunchPlan {
         var notes: [String] = []
         var environment: [String: String] = [:]
         var prepend: [URL] = []
         let is64Bit = machine?.is64Bit ?? true
+
+        if let compatProfile {
+            if compatProfile.rating == .unsupported {
+                notes.append("Compatibilidad: \(compatProfile.name) no es compatible con Wine en macOS.")
+            }
+            notes.append(contentsOf: compatProfile.notes)
+        }
 
         var backend = settings.graphics
         if !engine.supports(.dllPathPrepend) {
@@ -32,12 +58,29 @@ public enum LaunchPlanner {
         }
 
         if backend == .auto {
-            if is64Bit, gptk != nil, engine.supports(.d3dmetal) {
-                backend = .d3dmetal
-            } else if engine.supports(.dxmt), engine.component("dxmt") != nil {
-                backend = .dxmt
-            } else {
-                backend = .wined3d
+            // Si el perfil de compatibilidad recomienda una capa disponible, la preferimos.
+            if let preferred = compatProfile?.graphics, preferred != .auto, preferred != .engineDefault {
+                switch preferred {
+                case .d3dmetal where is64Bit && gptk != nil && engine.supports(.d3dmetal):
+                    backend = .d3dmetal
+                case .dxmt where engine.supports(.dxmt) && engine.component("dxmt") != nil:
+                    backend = .dxmt
+                case .dxvk where engine.component("dxvk") != nil:
+                    backend = .dxvk
+                case .wined3d:
+                    backend = .wined3d
+                default:
+                    break
+                }
+            }
+            if backend == .auto {
+                if is64Bit, gptk != nil, engine.supports(.d3dmetal) {
+                    backend = .d3dmetal
+                } else if engine.supports(.dxmt), engine.component("dxmt") != nil {
+                    backend = .dxmt
+                } else {
+                    backend = .wined3d
+                }
             }
         }
 
@@ -95,6 +138,12 @@ public enum LaunchPlanner {
         }
         environment.merge(settings.environment) { _, user in user }
 
-        return LaunchPlan(backend: backend, environment: environment, notes: notes)
+        return LaunchPlan(
+            backend: backend,
+            environment: environment,
+            notes: notes,
+            matchedProfile: compatProfile?.name,
+            extraArguments: compatProfile?.extraArguments ?? []
+        )
     }
 }

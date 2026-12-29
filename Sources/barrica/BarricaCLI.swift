@@ -10,6 +10,7 @@ struct BarricaCLI: AsyncParsableCommand {
         subcommands: [
             Doctor.self, EngineCommand.self, BottleCommand.self, GPTKCommand.self,
             GameCommand.self, Play.self, Run.self, WineCommand.self, SteamCommand.self,
+            CompatCommand.self,
         ]
     )
 }
@@ -19,6 +20,7 @@ struct BarricaCLI: AsyncParsableCommand {
 let barrica = Barrica()
 
 func printPlan(_ plan: LaunchPlan) {
+    if let profile = plan.matchedProfile { print("Perfil automático: \(profile)") }
     print("Capa gráfica: \(plan.backend.displayName)")
     for note in plan.notes { print("Aviso: \(note)") }
     for (key, value) in plan.environment.sorted(by: { $0.key < $1.key }) { print("  \(key)=\(value)") }
@@ -429,6 +431,56 @@ struct SteamCommand: AsyncParsableCommand {
             ResourceLimits.raiseOpenFileLimit()
             let target = try barrica.bottles.bottle(matching: bottle)
             try await Steam.install(in: target, barrica: barrica) { print($0) }
+        }
+    }
+}
+
+struct CompatCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "compat",
+        abstract: "Base de datos de compatibilidad automática (CompatDB).",
+        subcommands: [List.self, Match.self, Update.self]
+    )
+
+    struct List: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Lista los perfiles de compatibilidad conocidos.")
+        func run() async throws {
+            for profile in barrica.compat.allProfiles() {
+                let gfx = profile.graphics?.displayName ?? "Automático"
+                let avx = profile.advertiseAVX == true ? " · AVX" : ""
+                print("\(profile.name)  [\(profile.rating.displayName)]  \(gfx)\(avx)")
+                print("    exe: \(profile.executables.joined(separator: ", "))")
+            }
+        }
+    }
+
+    struct Match: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Comprueba si un .exe tiene perfil automático.")
+        @Argument var executable: String
+        func run() async throws {
+            let url = URL(fileURLWithPath: executable)
+            guard let profile = barrica.compat.match(executable: url) else {
+                print("Sin perfil específico para \(url.lastPathComponent); se usarán los valores de la botella.")
+                return
+            }
+            print("Perfil: \(profile.name) [\(profile.rating.displayName)]")
+            if let graphics = profile.graphics { print("  Capa recomendada: \(graphics.displayName)") }
+            if profile.advertiseAVX == true { print("  AVX: activado") }
+            if !profile.dllOverrides.isEmpty {
+                let overrides = profile.dllOverrides.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
+                print("  DLL overrides: \(overrides)")
+            }
+            for note in profile.notes { print("  Nota: \(note)") }
+        }
+    }
+
+    struct Update: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Descarga la versión más reciente de compatdb.json desde GitHub.")
+        @Option(help: "URL alternativa del catálogo JSON.") var url: String?
+        func run() async throws {
+            let remote = url.flatMap(URL.init(string:)) ?? CompatStore.defaultRemoteURL
+            let catalog = try await barrica.compat.update(from: remote)
+            print("Base de compatibilidad actualizada (\(catalog.profiles.count) perfiles, fecha \(catalog.updatedAt)).")
         }
     }
 }
