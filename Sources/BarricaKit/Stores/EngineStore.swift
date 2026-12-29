@@ -57,7 +57,12 @@ public struct EngineStore: Sendable {
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
 
+        // Validar entradas antes de extraer para evitar Tar Slip (rutas absolutas o `..`).
+        let listing = try await Shell.check(Shell.tar, ["-tf", archive.path])
+        try PathSafety.validateArchiveEntries(listing.output.components(separatedBy: .newlines))
+
         try await Shell.check(Shell.tar, ["-xf", archive.path, "-C", staging.path])
+        try PathSafety.validateSymlinks(within: staging)
         let contents = try FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil)
         guard let folder = contents.first(where: {
             FileManager.default.fileExists(atPath: $0.appending(path: EngineManifest.fileName).path)
@@ -77,7 +82,10 @@ public struct EngineStore: Sendable {
 
     private func adopt(folder: URL, move: Bool) async throws -> Engine {
         let manifest = try Self.readManifest(in: folder)
-        let destination = paths.engines.appending(path: manifest.id, directoryHint: .isDirectory)
+        let safeID = try PathSafety.validatedIdentifier(manifest.id, label: "motor")
+        let destination = paths.engines.appending(path: safeID, directoryHint: .isDirectory)
+        try PathSafety.ensureContained(destination, within: paths.engines)
+        try PathSafety.validateSymlinks(within: folder)
         let fm = FileManager.default
         if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
         if move {
@@ -88,6 +96,7 @@ public struct EngineStore: Sendable {
         // Lo bajado con un navegador llega en cuarentena y Gatekeeper bloquearía wine.
         _ = try? await Shell.run(Shell.xattr, ["-dr", "com.apple.quarantine", destination.path])
         let engine = Engine(manifest: manifest, root: destination, isExternal: false)
+        try PathSafety.ensureContained(engine.wine, within: destination)
         guard FileManager.default.isExecutableFile(atPath: engine.wine.path) else {
             try? fm.removeItem(at: destination)
             throw BarricaError.invalidEngine(folder, "no existe \(manifest.wineBinary)")
@@ -127,7 +136,9 @@ public struct EngineStore: Sendable {
     }
 
     public func remove(id: String) throws {
-        let folder = paths.engines.appending(path: id, directoryHint: .isDirectory)
+        let safeID = try PathSafety.validatedIdentifier(id, label: "motor")
+        let folder = paths.engines.appending(path: safeID, directoryHint: .isDirectory)
+        try PathSafety.ensureContained(folder, within: paths.engines)
         guard FileManager.default.fileExists(atPath: folder.path) else { throw BarricaError.engineNotFound(id) }
         // Para un motor externo esto solo borra la referencia, nunca la carpeta ajena.
         try FileManager.default.removeItem(at: folder)

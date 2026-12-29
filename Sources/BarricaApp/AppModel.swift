@@ -179,8 +179,9 @@ final class AppModel {
     func latestLog(for game: Game) -> String {
         if let session = running[game.id] { return session.lines.joined(separator: "\n") }
         let folder = barrica.paths.logs.appending(path: game.bottleID.uuidString, directoryHint: .isDirectory)
+        let safeName = PathSafety.sanitizeFileName(game.name)
         let logs = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
-            .filter { $0.hasSuffix("-\(game.name.replacingOccurrences(of: "/", with: "-")).log") }
+            .filter { $0.hasSuffix("-\(safeName).log") }
             .sorted()
         guard let last = logs.last else { return "Todavía no hay logs de este juego." }
         return (try? String(contentsOf: folder.appending(path: last), encoding: .utf8)) ?? ""
@@ -201,8 +202,13 @@ final class AppModel {
             let runner = try barrica.runner(for: bottle)
             if bottle.retinaMode != previous.retinaMode { try await runner.apply(retinaMode: bottle.retinaMode) }
             if bottle.windowsVersion != previous.windowsVersion { try await runner.apply(windowsVersion: bottle.windowsVersion) }
+            if bottle.isolateHostDrive != previous.isolateHostDrive { try runner.apply(isolateHostDrive: bottle.isolateHostDrive) }
             try barrica.bottles.save(bottle)
         }
+    }
+
+    func hasRunningGames(in bottle: Bottle) -> Bool {
+        games.contains { $0.bottleID == bottle.id && running[$0.id] != nil }
     }
 
     func delete(_ bottle: Bottle) {

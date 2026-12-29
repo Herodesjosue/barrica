@@ -34,36 +34,83 @@ la variable que ya lee el ntdll de CrossOver.
 
 ## Requisitos
 
-- Mac con Apple Silicon y macOS 14 o posterior (probado en macOS 27).
+- Mac con Apple Silicon y macOS 14 o posterior (probado en macOS 27; en macOS 26+ adopta Liquid Glass de forma nativa).
 - Rosetta 2: `softwareupdate --install-rosetta --agree-to-license`.
 - Xcode 26 o posterior (Swift 6) para compilar.
-- Unos 15 GB libres para compilar el motor (queda en `~/Library/Developer/Barrica`).
+- Unos 15 GB libres si vas a compilar el motor desde cero (queda en `~/Library/Developer/Barrica`).
 
-## Puesta en marcha
+## Descarga e instalación
+
+### 1. Descargar el código
 
 ```bash
-# 1. Compilar el motor (una vez; tarda un rato). Deja un .tar.xz en …/engine-build/out/
-engine/build-engine.sh
+git clone https://github.com/Herodesjosue/barrica.git
+cd barrica
+```
 
-# 2. Compilar la app y la CLI
-scripts/bundle-app.sh            # → build/Barrica.app
-swift build -c release           # → .build/release/barrica
+### 2. Instalar Rosetta 2 (si aún no lo tienes)
 
-# 3. Instalar el motor y crear una botella
-barrica engine install ~/Library/Developer/Barrica/engine-build/out/barrica-wine-26.3.0-1.tar.xz
+```bash
+softwareupdate --install-rosetta --agree-to-license
+```
+
+### 3. Compilar e instalar Barrica en Aplicaciones
+
+```bash
+# Empaqueta Barrica.app (app visual + CLI interna + icono)
+scripts/bundle-app.sh
+
+# Instala la app en tu carpeta de Aplicaciones
+cp -R build/Barrica.app /Applications/Barrica.app
+
+# Abre Barrica
+open -a Barrica
+```
+
+*(Opcional)* Si también quieres usar el comando `barrica` desde cualquier terminal:
+
+```bash
+ln -sf /Applications/Barrica.app/Contents/Resources/barrica /usr/local/bin/barrica
+```
+
+### 4. Instalar un motor de Wine
+
+Barrica necesita un motor para ejecutar aplicaciones de Windows. Tienes dos opciones:
+
+- **Opción A — Compilar el motor propio de Barrica (recomendada):**
+  ```bash
+  # Se ejecuta una sola vez; tarda un rato y genera un .tar.xz en ~/Library/Developer/Barrica/engine-build/out/
+  engine/build-engine.sh
+  ```
+  Luego instálalo desde la pestaña **Motores** de la app (botón `+`) o por terminal:
+  ```bash
+  barrica engine install ~/Library/Developer/Barrica/engine-build/out/barrica-wine-26.3.0-1.tar.xz
+  ```
+- **Opción B — Usar un Wine que ya tengas instalado:**
+  Desde la pestaña **Motores** pulsa el icono de enlace para registrar una carpeta que contenga `bin/wine` (por ejemplo, el motor de Whisky), o por terminal:
+  ```bash
+  barrica engine register "<carpeta con bin/wine>"
+  ```
+
+### 5. Crear tu primera botella y lanzar un juego
+
+Puedes hacer todo desde la app (**Botellas** → `+` para crear una botella, **Biblioteca** → `+` para añadir cualquier `.exe`), o desde la terminal:
+
+```bash
+# Crear una botella de Windows 10
 barrica bottle create Juegos --windows win10
 
-# 4. (Opcional, para DirectX 12) importar D3DMetal
-#    Descarga «Evaluation environment for Windows games» con tu Apple ID gratuito:
-#    https://developer.apple.com/download/all/?q=game%20porting%20toolkit
+# (Opcional, para DirectX 12) importar D3DMetal
+# Descarga «Evaluation environment for Windows games» con tu Apple ID gratuito:
+# https://developer.apple.com/download/all/?q=game%20porting%20toolkit
 barrica gptk import ~/Downloads/Evaluation_environment_for_Windows_games_3.0.dmg --accept-license
 
-# 5. Añadir y lanzar un juego
+# Añadir y lanzar un juego o aplicación .exe
 barrica game add "Mi juego" --bottle Juegos --exe "/ruta/al/juego.exe"
 barrica play "Mi juego"          # --dry-run muestra la capa gráfica y el entorno sin lanzar
 ```
 
-Todo esto también se hace desde la app. Otros comandos útiles:
+## Otros comandos útiles
 
 ```bash
 barrica doctor                              # Rosetta, motores, D3DMetal, límites

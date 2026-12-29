@@ -131,8 +131,10 @@ public struct GPTKStore: Sendable {
 
     private func copy(from source: URL) throws -> GPTKInstall {
         guard let lib = Self.findRedistLib(in: source) else { throw BarricaError.gptkNotFound(source) }
-        let version = Self.version(of: lib) ?? "unknown"
+        let rawVersion = Self.version(of: lib) ?? "unknown"
+        let version = try PathSafety.validatedIdentifier(rawVersion, label: "versión de D3DMetal")
         let destination = paths.gptk.appending(path: version, directoryHint: .isDirectory)
+        try PathSafety.ensureContained(destination, within: paths.gptk)
         let fm = FileManager.default
         if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)

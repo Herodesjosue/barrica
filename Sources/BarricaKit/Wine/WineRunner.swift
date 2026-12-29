@@ -14,13 +14,30 @@ public struct WineRunner: Sendable {
         self.prefix = prefix
     }
 
-    /// Entorno del usuario + prefijo + rutas del motor + `extra` (que gana en caso de choque).
-    public func environment(_ extra: [String: String] = [:]) -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        // Que no se cuelen ajustes de Wine de la terminal desde la que se lanzó Barrica.
-        for key in environment.keys where key.hasPrefix("WINE") || key.hasPrefix("DXVK_") || key.hasPrefix("D3DM_") {
-            environment.removeValue(forKey: key)
+    /// Variables del entorno de macOS seguras para pasar a Wine (lista blanca).
+    /// Evita filtrar tokens, llaves API o secretos de desarrollo del usuario a programas `.exe`.
+    private static let allowedHostKeys: Set<String> = [
+        "HOME", "USER", "LOGNAME", "PATH", "LANG", "TMPDIR", "SHELL",
+        "TERM", "DISPLAY", "COLORTERM", "__CFBundleIdentifier", "__CF_USER_TEXT_ENCODING"
+    ]
+
+    private static func filteredHostEnvironment(_ source: [String: String]) -> [String: String] {
+        var result: [String: String] = [:]
+        for (key, value) in source {
+            if allowedHostKeys.contains(key) || key.hasPrefix("LC_") || key.hasPrefix("XPC_") {
+                result[key] = value
+            }
         }
+        return result
+    }
+
+    /// Entorno mínimo del usuario + prefijo + rutas del motor + `extra` (que gana en caso de choque).
+    public func environment(_ extra: [String: String] = [:]) -> [String: String] {
+        environment(extra, hostEnvironment: ProcessInfo.processInfo.environment)
+    }
+
+    func environment(_ extra: [String: String], hostEnvironment: [String: String]) -> [String: String] {
+        var environment = Self.filteredHostEnvironment(hostEnvironment)
         environment["WINEPREFIX"] = prefix.path
         environment["WINEDEBUG"] = "-all"
         // Todos los procesos de una botella deben usar el mismo modo de sincronización que su
@@ -65,6 +82,23 @@ public struct WineRunner: Sendable {
         )
     }
 
+    /// Oculta o restaura el enlace `dosdevices/z:` que expone la raíz del disco del Mac a Wine.
+    public func apply(isolateHostDrive: Bool) throws {
+        let dosdevices = prefix.appending(path: "dosdevices", directoryHint: .isDirectory)
+        let zDrive = dosdevices.appending(path: "z:")
+        let fm = FileManager.default
+        if isolateHostDrive {
+            if fm.fileExists(atPath: zDrive.path) || (try? fm.destinationOfSymbolicLink(atPath: zDrive.path)) != nil {
+                try fm.removeItem(at: zDrive)
+            }
+        } else {
+            try fm.createDirectory(at: dosdevices, withIntermediateDirectories: true)
+            if (try? fm.destinationOfSymbolicLink(atPath: zDrive.path)) == nil && !fm.fileExists(atPath: zDrive.path) {
+                try fm.createSymbolicLink(atPath: zDrive.path, withDestinationPath: "/")
+            }
+        }
+    }
+
     /// Espera a que el wineserver de la botella termine (tras crear o modificar el prefijo).
     public func waitForServer() async throws {
         _ = try await Shell.run(engine.wineserver, ["-w"], environment: environment())
@@ -79,10 +113,10 @@ public struct WineRunner: Sendable {
     /// que es donde la mayoría de juegos buscan sus datos.
     public func launch(executable: URL, arguments: [String] = [], plan: LaunchPlan, logName: String) throws -> WineProcess {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let safeName = logName.replacingOccurrences(of: "/", with: "-")
-        let log = paths.logs
-            .appending(path: bottle.id.uuidString, directoryHint: .isDirectory)
-            .appending(path: "\(stamp)-\(safeName).log")
+        let safeName = PathSafety.sanitizeFileName(logName)
+        let logFolder = paths.logs.appending(path: bottle.id.uuidString, directoryHint: .isDirectory)
+        Self.pruneLogs(in: logFolder, keep: 24)
+        let log = logFolder.appending(path: "\(stamp)-\(safeName).log")
         return try WineProcess(
             executable: engine.wine,
             arguments: [executable.path] + arguments,
@@ -90,6 +124,19 @@ public struct WineRunner: Sendable {
             currentDirectory: executable.deletingLastPathComponent(),
             logURL: log
         )
+    }
+
+    /// Mantiene solo los `keep` logs más recientes de una botella para evitar crecimiento sin límite.
+    static func pruneLogs(in folder: URL, keep: Int) {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter({ $0.pathExtension == "log" })
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }),
+            files.count > keep
+        else { return }
+        for old in files.prefix(files.count - keep) {
+            try? fm.removeItem(at: old)
+        }
     }
 }
 

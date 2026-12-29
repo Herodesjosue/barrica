@@ -123,18 +123,22 @@ public struct Bottle: Codable, Sendable, Hashable, Identifiable {
     public var windowsVersion: WindowsVersion
     /// `RetinaMode` del Mac Driver: resolución nativa en pantallas Retina. Afecta a todo el prefijo.
     public var retinaMode: Bool
+    /// Si es `true`, elimina la unidad `Z:` de Wine para que los programas no vean el disco del Mac.
+    public var isolateHostDrive: Bool
     public var launch: LaunchSettings
     public var createdAt: Date
 
     public init(
         id: UUID = UUID(), name: String, engineID: String, windowsVersion: WindowsVersion = .win10,
-        retinaMode: Bool = false, launch: LaunchSettings = LaunchSettings(), createdAt: Date = Date()
+        retinaMode: Bool = false, isolateHostDrive: Bool = false,
+        launch: LaunchSettings = LaunchSettings(), createdAt: Date = Date()
     ) {
         self.id = id
         self.name = name
         self.engineID = engineID
         self.windowsVersion = windowsVersion
         self.retinaMode = retinaMode
+        self.isolateHostDrive = isolateHostDrive
         self.launch = launch
         self.createdAt = createdAt
     }
@@ -146,6 +150,7 @@ public struct Bottle: Codable, Sendable, Hashable, Identifiable {
         engineID = try container.decode(String.self, forKey: .engineID)
         windowsVersion = try container.decodeIfPresent(WindowsVersion.self, forKey: .windowsVersion) ?? .win10
         retinaMode = try container.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
+        isolateHostDrive = try container.decodeIfPresent(Bool.self, forKey: .isolateHostDrive) ?? false
         launch = try container.decodeIfPresent(LaunchSettings.self, forKey: .launch) ?? LaunchSettings()
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }

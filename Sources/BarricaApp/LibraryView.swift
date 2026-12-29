@@ -279,7 +279,7 @@ struct GameSettingsSheet: View {
         .formStyle(.grouped)
         .frame(width: 560, height: 560)
         .onAppear {
-            argumentsText = game.arguments.joined(separator: " ")
+            argumentsText = CommandLineArguments.join(game.arguments)
             originalArguments = argumentsText
             environmentText = game.overrides.environment.sorted { $0.key < $1.key }
                 .map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
@@ -288,9 +288,8 @@ struct GameSettingsSheet: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Guardar") {
-                    // Partir por espacios rompería argumentos que los contienen: solo si se editaron.
                     if argumentsText != originalArguments {
-                        game.arguments = argumentsText.split(separator: " ").map(String.init)
+                        game.arguments = CommandLineArguments.split(argumentsText)
                     }
                     game.overrides.environment = Self.parse(environmentText)
                     model.save(game)

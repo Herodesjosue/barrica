@@ -150,13 +150,33 @@ struct BottleSettingsSheet: View {
     let original: Bottle
 
     var body: some View {
+        let isRunning = model.hasRunningGames(in: original)
         Form {
+            if isRunning {
+                Section {
+                    Label(
+                        "Hay un juego en marcha en esta botella. Ciérralo antes de cambiar la versión de Windows o la sincronización.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+                }
+            }
             Section("Botella") {
                 TextField("Nombre", text: $bottle.name)
                 Picker("Windows", selection: $bottle.windowsVersion) {
                     ForEach(WindowsVersion.allCases) { Text($0.displayName).tag($0) }
                 }
+                .disabled(isRunning)
                 Toggle("Modo Retina", isOn: $bottle.retinaMode)
+            }
+            Section {
+                Toggle("Ocultar disco del Mac (unidad Z:)", isOn: $bottle.isolateHostDrive)
+            } header: {
+                Text("Seguridad")
+            } footer: {
+                Text("Impide que los programas de esta botella accedan a tus archivos de macOS. Solo permite ejecutar programas instalados dentro de la unidad C: de la botella.")
+                    .font(.caption)
             }
             Section("Por defecto para sus juegos") {
                 Picker("Capa gráfica", selection: $bottle.launch.graphics) {
@@ -167,6 +187,7 @@ struct BottleSettingsSheet: View {
                     Text("esync").tag(SyncMode.esync)
                     Text("Ninguna").tag(SyncMode.none)
                 }
+                .disabled(isRunning)
                 Toggle("Anunciar AVX/AVX2", isOn: $bottle.launch.advertiseAVX)
                 Toggle("HUD de Metal", isOn: $bottle.launch.metalHUD)
                 Toggle("Metal 4 en D3DMetal (beta)", isOn: $bottle.launch.d3dmetalMetal4)
@@ -174,7 +195,7 @@ struct BottleSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 520)
+        .frame(width: 520, height: 600)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
