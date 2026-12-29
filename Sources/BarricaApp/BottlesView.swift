@@ -27,12 +27,15 @@ struct BottlesView: View {
                         .contextMenu { actions(for: bottle) }
                         .swipeActions { Button("Borrar", role: .destructive) { deleting = bottle } }
                 }
+                .barricaSoftScrollEdges()
             }
         }
         .navigationTitle("Botellas")
         .toolbar {
-            Button { creating = true } label: { Label("Nueva botella", systemImage: "plus") }
-                .disabled(model.engines.isEmpty)
+            ToolbarItem(placement: .primaryAction) {
+                Button { creating = true } label: { Label("Nueva botella", systemImage: "plus") }
+                    .disabled(model.engines.isEmpty)
+            }
         }
         .sheet(isPresented: $creating) { NewBottleSheet() }
         .sheet(item: $editing) { bottle in BottleSettingsSheet(bottle: bottle, original: bottle) }

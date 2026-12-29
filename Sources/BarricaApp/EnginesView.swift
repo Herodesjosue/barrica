@@ -44,12 +44,15 @@ struct EnginesView: View {
                         }
                     }
                 }
+                .barricaSoftScrollEdges()
             }
         }
         .navigationTitle("Motores")
         .toolbar {
-            Button { importMode = .register } label: { Label("Registrar Wine existente", systemImage: "link") }
-            Button { importMode = .install } label: { Label("Instalar motor", systemImage: "plus") }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { importMode = .register } label: { Label("Registrar Wine existente", systemImage: "link") }
+                Button { importMode = .install } label: { Label("Instalar motor", systemImage: "plus") }
+            }
         }
         // Un único fileImporter: con dos en la misma vista SwiftUI solo presenta uno.
         .fileImporter(
@@ -98,6 +101,7 @@ struct D3DMetalView: View {
             }
         }
         .formStyle(.grouped)
+        .barricaSoftScrollEdges()
         .navigationTitle("D3DMetal")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.diskImage, .folder]) { result in
             if case .success(let url) = result { model.importGPTK(from: url) }

@@ -30,23 +30,26 @@ struct LibraryView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 16) {
+                    LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(model.games) { game in
                             GameCard(game: game, editing: $editing, showingLog: $showingLog)
                         }
                     }
-                    .padding(20)
+                    .padding(24)
                 }
+                .barricaSoftScrollEdges()
             }
         }
         .navigationTitle("Biblioteca")
         .toolbar {
-            Button {
-                importing = true
-            } label: {
-                Label("Añadir juego", systemImage: "plus")
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    importing = true
+                } label: {
+                    Label("Añadir juego", systemImage: "plus")
+                }
+                .disabled(model.bottles.isEmpty)
             }
-            .disabled(model.bottles.isEmpty)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.windowsExecutable]) { result in
             if case .success(let url) = result { pendingExecutable = url }
@@ -67,53 +70,99 @@ extension URL: @retroactive Identifiable {
     public var id: String { absoluteString }
 }
 
+struct GameIconView: View {
+    let image: NSImage?
+    let name: String
+    var size: CGFloat = 56
+
+    var body: some View {
+        if let image {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        } else {
+            Text(String(name.prefix(1)).uppercased())
+                .font(.system(size: size * 0.46, weight: .bold, design: .rounded))
+                .frame(width: size, height: size)
+                .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .strokeBorder(.tint.opacity(0.22), lineWidth: 1)
+                )
+        }
+    }
+}
+
 struct GameCard: View {
     @Environment(AppModel.self) private var model
     let game: Game
     @Binding var editing: Game?
     @Binding var showingLog: Game?
+    @State private var isHovering = false
 
     var body: some View {
         let isRunning = model.running[game.id] != nil
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
-                Text(String(game.name.prefix(1)).uppercased())
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .frame(width: 52, height: 52)
-                    .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+                GameIconView(image: model.icon(for: game), name: game.name, size: 56)
                 Spacer()
                 if isRunning {
                     Label("En marcha", systemImage: "circle.fill")
                         .labelStyle(.titleAndIcon)
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.green)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .barricaGlassBadge(tint: .green)
                 }
             }
-            Text(game.name).font(.headline).lineLimit(1)
-            Text(model.bottle(for: game)?.name ?? "Botella desconocida")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(game.overrides.graphics?.displayName ?? "Gráficos de la botella")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(game.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(model.bottle(for: game)?.name ?? "Botella desconocida")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(game.overrides.graphics?.displayName ?? "Gráficos de la botella")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            BarricaActionGroup(spacing: 8) {
                 if isRunning {
                     Button(role: .destructive) { model.stop(game) } label: {
                         Label("Detener", systemImage: "stop.fill").frame(maxWidth: .infinity)
                     }
+                    .barricaDestructiveActionStyle()
                 } else {
                     Button { model.play(game) } label: {
                         Label("Jugar", systemImage: "play.fill").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .barricaProminentActionStyle()
                 }
-                Button { editing = game } label: { Image(systemName: "slider.horizontal.3") }
-                    .help("Ajustes del juego")
+                Button { editing = game } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .barricaSecondaryActionStyle()
+                .help("Ajustes del juego")
             }
             .controlSize(.large)
         }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.primary.opacity(isHovering ? 0.16 : 0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(isHovering ? 0.10 : 0.04), radius: isHovering ? 12 : 6, y: isHovering ? 4 : 2)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.16)) { isHovering = hovering }
+        }
         .contextMenu {
             Button("Ajustes…") { editing = game }
             Button("Ver log") { showingLog = game }
@@ -132,11 +181,15 @@ struct AddGameSheet: View {
     let executable: URL
     @State private var name = ""
     @State private var bottleID: UUID?
+    @State private var previewIcon: NSImage?
 
     var body: some View {
         Form {
             Section("Nuevo juego") {
-                TextField("Nombre", text: $name)
+                HStack(spacing: 14) {
+                    GameIconView(image: previewIcon, name: name.isEmpty ? "J" : name, size: 48)
+                    TextField("Nombre", text: $name)
+                }
                 LabeledContent("Ejecutable", value: executable.path)
                     .lineLimit(2)
                 Picker("Botella", selection: $bottleID) {
@@ -156,6 +209,7 @@ struct AddGameSheet: View {
             bottleID = (model.bottles.first {
                 executable.path.hasPrefix(model.barrica.bottles.folder(for: $0).path + "/")
             } ?? model.bottles.first)?.id
+            previewIcon = AppModel.extractIcon(from: executable)
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }

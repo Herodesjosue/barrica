@@ -18,6 +18,7 @@ struct BarricaApp: App {
                 .environment(model)
                 .frame(minWidth: 860, minHeight: 540)
         }
+        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Recargar") { model.reload() }
@@ -61,7 +62,8 @@ struct ContentView: View {
             List(SidebarSection.allCases, selection: $section) { item in
                 Label(item.title, systemImage: item.symbol).tag(item)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 185, ideal: 205, max: 240)
         } detail: {
             switch section ?? .library {
             case .library: LibraryView()
@@ -75,11 +77,13 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(activity)
+                        .font(.subheadline.weight(.medium))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .barricaGlassCapsule()
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                .padding(.bottom, 18)
             }
         }
         .alert("Algo falló", isPresented: Binding(

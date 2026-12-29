@@ -28,6 +28,8 @@ final class AppModel {
     var gptkInstalls: [GPTKInstall] = []
     var gptkLicenseAccepted = false
     var running: [UUID: RunningGame] = [:]
+    var icons: [UUID: NSImage] = [:]
+    private var iconURLs: [UUID: URL] = [:]
 
     /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
     var activities: [String] = []
@@ -47,6 +49,57 @@ final class AppModel {
         }
         gptkInstalls = barrica.gptk.list()
         gptkLicenseAccepted = barrica.gptk.licenseAccepted
+        refreshIcons()
+    }
+
+    func icon(for game: Game) -> NSImage? {
+        icons[game.id]
+    }
+
+    static func extractIcon(from url: URL) -> NSImage? {
+        guard let icoData = PEIconExtractor.extractICOData(from: url) else { return nil }
+        return decodeBestIcon(from: icoData)
+    }
+
+    private static func decodeBestIcon(from icoData: Data) -> NSImage? {
+        guard let image = NSImage(data: icoData) else { return nil }
+        if let bestRep = image.representations.max(by: {
+            ($0.pixelsWide * $0.pixelsHigh) < ($1.pixelsWide * $1.pixelsHigh)
+        }), bestRep.pixelsWide > 0, bestRep.pixelsHigh > 0 {
+            let best = NSImage(size: NSSize(width: bestRep.pixelsWide, height: bestRep.pixelsHigh))
+            best.addRepresentation(bestRep)
+            return best
+        }
+        return image
+    }
+
+    private func refreshIcons() {
+        let validIDs = Set(games.map(\.id))
+        icons = icons.filter { validIDs.contains($0.key) }
+        iconURLs = iconURLs.filter { validIDs.contains($0.key) }
+
+        var toLoad: [(UUID, URL)] = []
+        for game in games {
+            guard let url = try? barrica.executableURL(for: game) else { continue }
+            if iconURLs[game.id] != url {
+                iconURLs[game.id] = url
+                toLoad.append((game.id, url))
+            }
+        }
+        guard !toLoad.isEmpty else { return }
+
+        Task {
+            for (gameID, url) in toLoad {
+                let icoData: Data? = await Task.detached(priority: .utility) {
+                    PEIconExtractor.extractICOData(from: url)
+                }.value
+                if let icoData,
+                   self.iconURLs[gameID] == url,
+                   let image = Self.decodeBestIcon(from: icoData) {
+                    self.icons[gameID] = image
+                }
+            }
+        }
     }
 
     func bottle(for game: Game) -> Bottle? { bottles.first { $0.id == game.bottleID } }
