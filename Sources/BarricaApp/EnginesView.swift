@@ -6,6 +6,7 @@ struct EnginesView: View {
     @Environment(AppModel.self) private var model
     private enum ImportMode { case install, register }
     @State private var importMode: ImportMode?
+    @State private var showingRemote = false
 
     var body: some View {
         Group {
@@ -13,9 +14,11 @@ struct EnginesView: View {
                 ContentUnavailableView {
                     Label("Sin motores", systemImage: "gearshape.2")
                 } description: {
-                    Text("Compila el motor con engine/build-engine.sh e instala el .tar.xz resultante, o registra un Wine que ya tengas (por ejemplo, el de Whisky).")
+                    Text("Descarga un motor precompilado desde GitHub, instala un .tar.xz local o registra un Wine que ya tengas.")
                 } actions: {
-                    Button("Instalar motor…") { importMode = .install }
+                    Button("Descargar desde GitHub…") { showingRemote = true }
+                        .barricaProminentActionStyle()
+                    Button("Instalar archivo…") { importMode = .install }
                     Button("Registrar Wine existente…") { importMode = .register }
                 }
             } else {
@@ -50,9 +53,14 @@ struct EnginesView: View {
         .navigationTitle("Motores")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                Button { showingRemote = true } label: { Label("Descargar desde GitHub", systemImage: "icloud.and.arrow.down") }
+                    .help("Buscar y descargar motores precompilados desde GitHub Releases")
                 Button { importMode = .register } label: { Label("Registrar Wine existente", systemImage: "link") }
                 Button { importMode = .install } label: { Label("Instalar motor", systemImage: "plus") }
             }
+        }
+        .sheet(isPresented: $showingRemote) {
+            RemoteEnginesSheet()
         }
         // Un único fileImporter: con dos en la misma vista SwiftUI solo presenta uno.
         .fileImporter(
@@ -114,6 +122,82 @@ struct D3DMetalView: View {
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text(GPTKStore.licenseSummary)
+        }
+    }
+}
+
+struct RemoteEnginesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.loadingRemoteEngines {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Consultando GitHub Releases…")
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.remoteEngines.isEmpty {
+                ContentUnavailableView {
+                    Label("Sin motores publicados todavía", systemImage: "icloud.slash")
+                } description: {
+                    Text("Cuando ejecutes el workflow «Build & Release Engine» en GitHub Actions, los motores precompilados aparecerán aquí listos para descargar con verificación SHA-256.")
+                } actions: {
+                    Button("Volver a comprobar") { model.loadRemoteEngines() }
+                }
+            } else {
+                List(model.remoteEngines) { release in
+                    let installed = model.engines.contains { $0.id == release.id }
+                    HStack(spacing: 12) {
+                        Image(systemName: "gearshape.2.fill")
+                            .font(.title2)
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(release.id).font(.headline)
+                                if release.sha256URL != nil {
+                                    Label("SHA-256", systemImage: "checkmark.shield.fill")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .barricaGlassBadge(tint: .green)
+                                }
+                            }
+                            Text("\(release.formattedSize) · \(release.tag)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if installed {
+                            Label("Instalado", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.green)
+                        } else {
+                            Button("Descargar") {
+                                model.downloadEngine(release)
+                                dismiss()
+                            }
+                            .barricaProminentActionStyle()
+                            .disabled(model.activity != nil)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .frame(width: 560, height: 420)
+        .onAppear { model.loadRemoteEngines() }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Recargar") { model.loadRemoteEngines() }
+                    .disabled(model.loadingRemoteEngines)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Cerrar") { dismiss() }
+            }
         }
     }
 }

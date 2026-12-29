@@ -1,0 +1,48 @@
+name: Build & Release Engine
+
+on:
+  push:
+    tags:
+      - "engine-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag del motor (ej. engine-26.3.0-1)"
+        required: true
+        default: "engine-26.3.0-1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-engine:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure Rosetta 2
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+
+      - name: Build Barrica Wine Engine
+        env:
+          BARRICA_BUILD_DIR: ${{ runner.temp }}/barrica-engine-build
+        run: |
+          engine/build-engine.sh
+          ls -lh "$BARRICA_BUILD_DIR/out/"
+
+      - name: Publish Engine Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "Motor Barrica ${{ github.event.inputs.tag || github.ref_name }}"
+          body: |
+            Motor Wine x86_64 + WoW64 precompilado para Barrica (incluye DXMT, DXVK, Wine Mono, Wine Gecko y parches de Barrica).
+            Instálalo directamente desde la pestaña **Motores** de Barrica o con `barrica engine download`.
+          files: |
+            ${{ runner.temp }}/barrica-engine-build/out/barrica-wine-*.tar.xz
+            ${{ runner.temp }}/barrica-engine-build/out/barrica-wine-*.tar.xz.sha256

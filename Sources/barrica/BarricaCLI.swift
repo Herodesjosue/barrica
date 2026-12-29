@@ -88,8 +88,42 @@ struct Doctor: AsyncParsableCommand {
 struct EngineCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "engine", abstract: "Motores de Wine.",
-        subcommands: [List.self, Install.self, Register.self, Remove.self]
+        subcommands: [List.self, Available.self, Download.self, Install.self, Register.self, Remove.self]
     )
+
+    struct Available: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Lista los motores precompilados en GitHub Releases.")
+        func run() async throws {
+            let releases = try await EngineReleaseClient.listAvailable()
+            if releases.isEmpty {
+                print("No hay motores publicados todavía en GitHub Releases.")
+                return
+            }
+            for release in releases {
+                let verified = release.sha256URL != nil ? " [SHA-256]" : ""
+                print("\(release.id)  (\(release.formattedSize))\(verified)  tag: \(release.tag)")
+            }
+        }
+    }
+
+    struct Download: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Descarga, verifica SHA-256 e instala un motor desde GitHub Releases.")
+        @Argument(help: "ID del motor (opcional; por defecto el más reciente).") var id: String?
+        func run() async throws {
+            let releases = try await EngineReleaseClient.listAvailable()
+            let chosen: RemoteEngineRelease?
+            if let id {
+                chosen = releases.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+            } else {
+                chosen = releases.first
+            }
+            guard let target = chosen else {
+                throw ValidationError(id.map { "No encontré el motor «\($0)» en GitHub Releases." } ?? "No hay motores publicados en GitHub Releases.")
+            }
+            let engine = try await EngineReleaseClient.downloadAndInstall(target, barrica: barrica) { print($0) }
+            print("Instalado \(engine.id) en \(engine.root.path)")
+        }
+    }
 
     struct List: AsyncParsableCommand {
         func run() async throws {

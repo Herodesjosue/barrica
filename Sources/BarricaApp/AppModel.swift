@@ -30,6 +30,8 @@ final class AppModel {
     var running: [UUID: RunningGame] = [:]
     var icons: [UUID: NSImage] = [:]
     var compatProfiles: [UUID: CompatProfile] = [:]
+    var remoteEngines: [RemoteEngineRelease] = []
+    var loadingRemoteEngines = false
     private var iconURLs: [UUID: URL] = [:]
 
     /// Operaciones largas en curso (crear botella, instalar Steam…); se muestra la última.
@@ -305,6 +307,25 @@ final class AppModel {
             } else {
                 try await barrica.engines.install(archive: url)
             }
+        }
+    }
+
+    func loadRemoteEngines() {
+        guard !loadingRemoteEngines else { return }
+        loadingRemoteEngines = true
+        Task {
+            defer { loadingRemoteEngines = false }
+            do {
+                remoteEngines = try await EngineReleaseClient.listAvailable()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func downloadEngine(_ release: RemoteEngineRelease) {
+        perform("Descargando \(release.id) (\(release.formattedSize))…") { [barrica] in
+            _ = try await EngineReleaseClient.downloadAndInstall(release, barrica: barrica)
         }
     }
 

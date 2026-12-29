@@ -1,0 +1,48 @@
+name: Release App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la versión (ej. v0.2.0)"
+        required: true
+        default: "v0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run tests
+        run: swift test
+
+      - name: Bundle Barrica.app
+        run: scripts/bundle-app.sh build
+
+      - name: Package zip and SHA-256
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p dist
+          ARCHIVE="dist/Barrica-${TAG}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent build/Barrica.app "$ARCHIVE"
+          (cd dist && shasum -a 256 "Barrica-${TAG}-macos-arm64.zip" > "Barrica-${TAG}-macos-arm64.zip.sha256")
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: "Barrica ${{ github.event.inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          files: |
+            dist/Barrica-*.zip
+            dist/Barrica-*.zip.sha256
