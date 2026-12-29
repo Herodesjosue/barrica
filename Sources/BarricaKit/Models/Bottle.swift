@@ -125,12 +125,14 @@ public struct Bottle: Codable, Sendable, Hashable, Identifiable {
     public var retinaMode: Bool
     /// Si es `true`, elimina la unidad `Z:` de Wine para que los programas no vean el disco del Mac.
     public var isolateHostDrive: Bool
+    /// IDs de recetas de dependencias/ajustes ya aplicadas en esta botella.
+    public var installedRecipes: [String]
     public var launch: LaunchSettings
     public var createdAt: Date
 
     public init(
         id: UUID = UUID(), name: String, engineID: String, windowsVersion: WindowsVersion = .win10,
-        retinaMode: Bool = false, isolateHostDrive: Bool = false,
+        retinaMode: Bool = false, isolateHostDrive: Bool = false, installedRecipes: [String] = [],
         launch: LaunchSettings = LaunchSettings(), createdAt: Date = Date()
     ) {
         self.id = id
@@ -139,6 +141,7 @@ public struct Bottle: Codable, Sendable, Hashable, Identifiable {
         self.windowsVersion = windowsVersion
         self.retinaMode = retinaMode
         self.isolateHostDrive = isolateHostDrive
+        self.installedRecipes = installedRecipes
         self.launch = launch
         self.createdAt = createdAt
     }
@@ -151,6 +154,7 @@ public struct Bottle: Codable, Sendable, Hashable, Identifiable {
         windowsVersion = try container.decodeIfPresent(WindowsVersion.self, forKey: .windowsVersion) ?? .win10
         retinaMode = try container.decodeIfPresent(Bool.self, forKey: .retinaMode) ?? false
         isolateHostDrive = try container.decodeIfPresent(Bool.self, forKey: .isolateHostDrive) ?? false
+        installedRecipes = try container.decodeIfPresent([String].self, forKey: .installedRecipes) ?? []
         launch = try container.decodeIfPresent(LaunchSettings.self, forKey: .launch) ?? LaunchSettings()
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }

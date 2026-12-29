@@ -5,6 +5,7 @@ struct BottlesView: View {
     @Environment(AppModel.self) private var model
     @State private var creating = false
     @State private var editing: Bottle?
+    @State private var recipesBottle: Bottle?
     @State private var deleting: Bottle?
     @State private var installerTarget: Bottle?
     @State private var pickingInstaller = false
@@ -23,7 +24,7 @@ struct BottlesView: View {
                 }
             } else {
                 List(model.bottles) { bottle in
-                    BottleRow(bottle: bottle)
+                    BottleRow(bottle: bottle, onRecipes: { recipesBottle = bottle }, onSettings: { editing = bottle })
                         .contextMenu { actions(for: bottle) }
                         .swipeActions { Button("Borrar", role: .destructive) { deleting = bottle } }
                 }
@@ -39,6 +40,7 @@ struct BottlesView: View {
         }
         .sheet(isPresented: $creating) { NewBottleSheet() }
         .sheet(item: $editing) { bottle in BottleSettingsSheet(bottle: bottle, original: bottle) }
+        .sheet(item: $recipesBottle) { bottle in BottleRecipesSheet(bottleID: bottle.id) }
         // SwiftUI pone isPresented a false antes de llamar al completion: la botella va aparte.
         .fileImporter(isPresented: $pickingInstaller, allowedContentTypes: [.windowsExecutable]) { result in
             if case .success(let url) = result, let bottle = installerTarget { model.runInstaller(url, in: bottle) }
@@ -59,6 +61,7 @@ struct BottlesView: View {
 
     @ViewBuilder
     private func actions(for bottle: Bottle) -> some View {
+        Button("Dependencias y recetas…") { recipesBottle = bottle }
         Button("Abrir unidad C:") { model.openDriveC(bottle) }
         Button("Ejecutar instalador (.exe)…") {
             installerTarget = bottle
@@ -80,6 +83,8 @@ struct BottlesView: View {
 struct BottleRow: View {
     @Environment(AppModel.self) private var model
     let bottle: Bottle
+    let onRecipes: () -> Void
+    let onSettings: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -87,7 +92,17 @@ struct BottleRow: View {
                 .font(.title2)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 3) {
-                Text(bottle.name).font(.headline)
+                HStack(spacing: 8) {
+                    Text(bottle.name).font(.headline)
+                    if bottle.isolateHostDrive {
+                        Label("Aislada", systemImage: "lock.shield.fill")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .barricaGlassBadge(tint: .blue)
+                    }
+                }
                 Text("\(bottle.windowsVersion.displayName) · \(bottle.launch.graphics.displayName) · \(model.engine(for: bottle)?.manifest.name ?? bottle.engineID)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -97,8 +112,92 @@ struct BottleRow: View {
             Text(count == 1 ? "1 juego" : "\(count) juegos")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            BarricaActionGroup(spacing: 6) {
+                Button {
+                    onRecipes()
+                } label: {
+                    Label("Dependencias", systemImage: "puzzlepiece.extension")
+                }
+                .barricaSecondaryActionStyle()
+                .controlSize(.small)
+
+                Button {
+                    onSettings()
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .barricaSecondaryActionStyle()
+                .controlSize(.small)
+                .help("Ajustes de la botella")
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+    }
+}
+
+struct BottleRecipesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let bottleID: UUID
+
+    private var bottle: Bottle? {
+        model.bottles.first { $0.id == bottleID }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let bottle {
+                Form {
+                    ForEach(RecipeCategory.allCases) { category in
+                        let items = RecipeCatalog.all.filter { $0.category == category }
+                        if !items.isEmpty {
+                            Section(category.displayName) {
+                                ForEach(items) { recipe in
+                                    let installed = bottle.installedRecipes.contains(recipe.id)
+                                    HStack(alignment: .center, spacing: 12) {
+                                        Image(systemName: recipe.symbol)
+                                            .font(.title3)
+                                            .foregroundStyle(.tint)
+                                            .frame(width: 28)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 8) {
+                                                Text(recipe.name).font(.headline)
+                                                if installed {
+                                                    Label("Instalado", systemImage: "checkmark.circle.fill")
+                                                        .font(.caption2.weight(.semibold))
+                                                        .foregroundStyle(.green)
+                                                        .padding(.horizontal, 7)
+                                                        .padding(.vertical, 2)
+                                                        .barricaGlassBadge(tint: .green)
+                                                }
+                                            }
+                                            Text(recipe.summary)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        Spacer()
+                                        Button(installed ? "Reinstalar" : "Instalar") {
+                                            model.installRecipe(recipe, in: bottle)
+                                        }
+                                        .barricaSecondaryActionStyle()
+                                        .disabled(model.activity != nil)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+            }
+        }
+        .frame(width: 580, height: 540)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Cerrar") { dismiss() }
+            }
+        }
     }
 }
 

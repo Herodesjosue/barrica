@@ -288,6 +288,12 @@ final class AppModel {
         }
     }
 
+    func installRecipe(_ recipe: Recipe, in bottle: Bottle) {
+        perform("Instalando \(recipe.name) en «\(bottle.name)»…") { [barrica] in
+            _ = try await RecipeRunner.install(recipe, in: bottle, barrica: barrica)
+        }
+    }
+
     // MARK: Motores y D3DMetal
 
     func installEngine(from url: URL) {

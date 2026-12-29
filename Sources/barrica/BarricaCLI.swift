@@ -10,7 +10,7 @@ struct BarricaCLI: AsyncParsableCommand {
         subcommands: [
             Doctor.self, EngineCommand.self, BottleCommand.self, GPTKCommand.self,
             GameCommand.self, Play.self, Run.self, WineCommand.self, SteamCommand.self,
-            CompatCommand.self,
+            CompatCommand.self, RecipeCommand.self,
         ]
     )
 }
@@ -481,6 +481,44 @@ struct CompatCommand: AsyncParsableCommand {
             let remote = url.flatMap(URL.init(string:)) ?? CompatStore.defaultRemoteURL
             let catalog = try await barrica.compat.update(from: remote)
             print("Base de compatibilidad actualizada (\(catalog.profiles.count) perfiles, fecha \(catalog.updatedAt)).")
+        }
+    }
+}
+
+struct RecipeCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "recipe",
+        abstract: "Instala dependencias, tiendas y ajustes con un clic en una botella.",
+        subcommands: [List.self, Install.self]
+    )
+
+    struct List: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Lista todas las recetas disponibles.")
+        func run() async throws {
+            for category in RecipeCategory.allCases {
+                let items = RecipeCatalog.all.filter { $0.category == category }
+                guard !items.isEmpty else { continue }
+                print("\n[\(category.displayName)]")
+                for recipe in items {
+                    print("  \(recipe.id)  —  \(recipe.name)")
+                    print("      \(recipe.summary)")
+                }
+            }
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Instala una receta en una botella.")
+        @Argument(help: "Nombre o UUID de la botella.") var bottle: String
+        @Argument(help: "ID de la receta (ver `barrica recipe list`).") var recipeID: String
+
+        func run() async throws {
+            ResourceLimits.raiseOpenFileLimit()
+            guard let recipe = RecipeCatalog.recipe(id: recipeID) else {
+                throw ValidationError("Receta desconocida: «\(recipeID)». Usa `barrica recipe list` para ver las disponibles.")
+            }
+            let target = try barrica.bottles.bottle(matching: bottle)
+            _ = try await RecipeRunner.install(recipe, in: target, barrica: barrica) { print($0) }
         }
     }
 }
